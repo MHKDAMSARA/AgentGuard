@@ -257,8 +257,10 @@ def guard_session(home=None, port: int = DEFAULT_PORT, dashboard: bool = True,
 
 def build_guard_command() -> tuple[str, list[str]]:
     if getattr(sys, "frozen", False):
-        quoted = '"%s" guard --quiet --include-editors --notify' % sys.executable
-        return quoted, [sys.executable, "guard", "--quiet", "--include-editors", "--notify"]
+        app = Path(sys.executable).with_name("AgentGuard.exe")  # no console window
+        exe = str(app if app.exists() else sys.executable)
+        quoted = '"%s" guard --quiet --include-editors --notify' % exe
+        return quoted, [exe, "guard", "--quiet", "--include-editors", "--notify"]
     interp = Path(sys.executable)
     w = interp.with_name("pythonw.exe")
     if w.exists():

@@ -1,7 +1,8 @@
-﻿"""AgentGuard Setup - a small installer GUI for the AgentGuard desktop app.
+"""AgentGuard Setup - a small installer GUI for the AgentGuard desktop app.
 
-Double-click AgentGuardSetup.exe: choose folder -> Install -> shortcuts are created
-(Desktop + Start Menu), background guard autostart is registered and the app opens.
+Double-click AgentGuardSetup.exe: choose folder -> Install. It creates shortcuts, starts the
+background guard now and at every sign-in, and adds the Claude Code hook. Remove it in
+Windows Settings > Apps.
 No admin required (installs to %LOCALAPPDATA%\\Programs\\AgentGuard).
 """
 import os
@@ -11,6 +12,8 @@ import sys
 from pathlib import Path
 
 APP = "AgentGuard"
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\AgentGuard"
 
 
 def resource(name: str) -> Path:
@@ -21,40 +24,61 @@ def resource(name: str) -> Path:
 def _ps(cmd: str) -> None:
     try:
         subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd],
-                       capture_output=True, text=True, timeout=60)
+                       capture_output=True, text=True, timeout=60, creationflags=NO_WINDOW)
     except Exception:
         pass
 
 
 def _shortcut(exe: Path, lnk: Path) -> None:
     lnk.parent.mkdir(parents=True, exist_ok=True)
-    ps = ("$ws = New-Object -ComObject WScript.Shell; "
-          "$s = $ws.CreateShortcut(\"%s\"); $s.TargetPath = \"%s\"; $s.Arguments = \"app\"; "
-          "$s.WorkingDirectory = \"%s\"; $s.Description = \"AgentGuard\"; $s.Save()"
-          % (lnk, exe, exe.parent))
-    _ps(ps)
+    q = lambda p: str(p).replace("'", "''")
+    _ps("$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut('%s'); "
+        "$s.TargetPath = '%s'; $s.WorkingDirectory = '%s'; $s.Description = 'AgentGuard'; $s.Save()"
+        % (q(lnk), q(exe), q(exe.parent)))
+
+
+def _ag(exe: Path, *args: str) -> None:
+    r = subprocess.run([str(exe), *args], capture_output=True, text=True, timeout=90,
+                       stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
+    if r.returncode != 0:
+        raise RuntimeError("ag %s failed: %s" % (args[0], (r.stderr or r.stdout).strip()[-300:]))
+
+
+def _register_uninstall(target: Path, links: list[Path]) -> None:
+    """Entry in Windows Settings > Apps, for this user only."""
+    import winreg
+    remove = '"%s" uninstall & timeout /t 2 /nobreak >nul & rd /s /q "%s"' % (target / "ag.exe", target)
+    remove += "".join(' & del "%s"' % p for p in links)
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, UNINSTALL_KEY) as k:
+        for name, value in (("DisplayName", APP), ("Publisher", "MHKDAMSARA"),
+                            ("DisplayIcon", str(target / "AgentGuard.exe")),
+                            ("InstallLocation", str(target)),
+                            ("UninstallString", 'cmd.exe /d /s /c "%s"' % remove)):
+            winreg.SetValueEx(k, name, 0, winreg.REG_SZ, value)
 
 
 def install(target: Path) -> Path:
-    payload = resource("payload") / "ag.exe"
-    if not payload.exists():
-        raise FileNotFoundError("payload ag.exe missing in installer bundle")
-    target.mkdir(parents=True, exist_ok=True)
-    exe = target / "ag.exe"
-    shutil.copy2(payload, exe)
+    payload = resource("payload")
+    if not (payload / "ag.exe").exists():
+        raise FileNotFoundError("program files are missing in this installer")
+    if target.exists() and any(target.iterdir()) and not (target / "ag.exe").exists():
+        raise ValueError("this folder already contains other files; choose an empty one")
+    ag, app = target / "ag.exe", target / "AgentGuard.exe"
+    if ag.exists():  # update: stop the running guard, its files are in use
+        try:
+            _ag(ag, "uninstall")
+        except Exception:
+            pass
+    shutil.copytree(payload, target, dirs_exist_ok=True)
 
     desktop = Path(os.environ.get("USERPROFILE", str(Path.home()))) / "Desktop" / "AgentGuard.lnk"
     startmenu = (Path(os.environ.get("APPDATA", str(Path.home()))) / "Microsoft" / "Windows" /
                  "Start Menu" / "Programs" / "AgentGuard.lnk")
-    _shortcut(exe, desktop)
-    _shortcut(exe, startmenu)
-
-    # register background guard autostart (HKCU Run) with this installed exe
-    try:
-        subprocess.run([str(exe), "install", "--no-start"], capture_output=True, text=True, timeout=60)
-    except Exception:
-        pass
-    return exe
+    _shortcut(app, desktop)
+    _shortcut(app, startmenu)
+    _register_uninstall(target, [desktop, startmenu])
+    _ag(ag, "install")  # start at sign-in + Claude Code hook + start the guard now
+    return app
 
 
 def make_gui():
@@ -102,11 +126,11 @@ def make_gui():
             status.configure(text="Install failed: %s" % exc, fg="#a33")
             btn.config(state="normal")
             return
-        status.configure(text="Installed. Shortcuts created on the Desktop and Start Menu.\n%s" % exe)
+        status.configure(text="Installed. AgentGuard is running and starts by itself from now on.\n%s" % exe)
         root.update()
         if launch_var.get():
             try:
-                subprocess.Popen([str(exe), "app"])
+                subprocess.Popen([str(exe)])
             except Exception:
                 pass
         btn.config(state="normal")
@@ -120,10 +144,6 @@ def make_gui():
 
 
 if __name__ == "__main__":
-    try:
-        (Path(os.environ.get("TEMP", ".")) / "agsetup_debug.txt").write_text(repr({"argv": sys.argv, "meipass": getattr(sys, "_MEIPASS", None), "payload": [p.name for p in resource("payload").glob("*")]}), encoding="utf-8")
-    except Exception:
-        pass
     if "--silent" in sys.argv:
         target = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "Programs" / "AgentGuard"
         exe = install(target)

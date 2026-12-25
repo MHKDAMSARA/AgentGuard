@@ -41,6 +41,28 @@ visibility, logging, policy checks and a demo — not a kernel-level boundary.
 
 If you need a hard boundary today, use a real sandbox / VM / separate user account.
 
+## Install it once, then work as usual
+
+Run `AgentGuardSetup.exe` (build it with `packaging\build.ps1`), or from source:
+
+```powershell
+python ag.py install      # remove again: python ag.py uninstall
+```
+
+The guard then runs in the background and starts at every sign-in. Use your AI agent as you
+always do, in VS Code, a terminal or another app; no sandbox or extra window is involved.
+
+- **Claude Code** (terminal and VS Code): a hook in `~/.claude/settings.json` checks every
+  command, file and web call **before** it runs. Dangerous ones are blocked. Writing outside
+  the project or opening an unknown website asks you first. If the guard is not running, the
+  hook lets Claude work normally.
+- **opencode**: the same check, with the plugin from `ag init --opencode` under `ag run`.
+- **Other agents** (Codex, Copilot, ...): there is no hook. The guard watches their processes and
+  ends a dangerous command **after** it has started, so a very fast one can slip through.
+
+MCP tools are not checked. Commands you type in the VS Code terminal are watched like the
+agent's, because they run under the same program. `ag pause` / `ag resume` switch it off and on.
+
 ## Quick start (one-command demo)
 
 ```powershell

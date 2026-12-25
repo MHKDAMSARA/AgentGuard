@@ -43,9 +43,8 @@ def to_payload(event):
     path = os.path.abspath(os.path.join(cwd, str(path)))
     # Claude's own notes and temp files are outside the project but belong to its account.
     # Not all of .claude: settings and hooks stay protected.
-    import tempfile
     claude = os.path.join(os.path.expanduser("~"), ".claude")
-    own = [tempfile.gettempdir(), os.path.join(claude, "projects"), os.path.join(claude, "plans")]
+    own = [os.environ.get("TEMP") or os.path.join(claude, "tmp"), os.path.join(claude, "projects"), os.path.join(claude, "plans")]
     return {"tool": tool.lower(), "path": path,
             "own_area": any(_inside(path, os.path.abspath(o)) for o in own)}
 
@@ -189,7 +188,8 @@ def set_device_hook(program, home):
 def program():
     """argv prefix that starts this hook from the running installation."""
     if getattr(sys, "frozen", False):
-        return [sys.executable, "claude-hook"]
+        # AgentGuard.exe has no console; the hook needs stdin/stderr, so always ag.exe
+        return [os.path.join(os.path.dirname(sys.executable), "ag.exe"), "claude-hook"]
     exe = sys.executable
     if os.path.basename(exe).lower() == "pythonw.exe":
         exe = os.path.join(os.path.dirname(exe), "python.exe")  # the hook needs stdin/stderr
