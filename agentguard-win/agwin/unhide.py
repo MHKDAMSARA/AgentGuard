@@ -16,6 +16,7 @@ import fnmatch
 import json
 import os
 import re
+import time
 from pathlib import Path
 
 from . import inert
@@ -155,6 +156,13 @@ def _read(path: str) -> str | None:
     return None if b"\0" in raw[:4096] else raw.decode("utf-8", "replace")
 
 
+def _recent(path: str) -> bool:
+    try:
+        return time.time() - os.path.getmtime(path) < 86400
+    except OSError:
+        return True
+
+
 def _package_script(words: list[str], cwd: str) -> tuple[str, str] | None:
     """npm run build -> the command behind it."""
     if len(words) < 2 or inert._name(words[0]).split(".")[0] not in ("npm", "pnpm", "yarn", "bun"):
@@ -173,9 +181,9 @@ def _package_script(words: list[str], cwd: str) -> tuple[str, str] | None:
     return ("package.json script '%s'" % rest[0], "\n".join(found)) if found else None
 
 
-def script_files(command: str, cwd: str, depth: int = 3) -> list[tuple[str, str, str]]:
-    """[(name, kind, text)] of what the command runs; kind: shell, code or download."""
-    out: list[tuple[str, str, str]] = []
+def script_files(command: str, cwd: str, depth: int = 3) -> list[tuple[str, str, str, bool]]:
+    """[(name, kind, text, changed today)] of what the command runs; kind: shell, code or download."""
+    out: list[tuple[str, str, str, bool]] = []
     seen: set[str] = set()
 
     def visit(cmd: str, here: str, left: int) -> None:
@@ -197,7 +205,7 @@ def script_files(command: str, cwd: str, depth: int = 3) -> list[tuple[str, str,
                 key = here + package[0]
                 if key not in seen:
                     seen.add(key)
-                    out.append((package[0], "shell", package[1]))
+                    out.append((package[0], "shell", package[1], False))
                     if left:
                         visit(package[1], here, left - 1)
                 continue
@@ -210,7 +218,7 @@ def script_files(command: str, cwd: str, depth: int = 3) -> list[tuple[str, str,
                     continue
                 if fetched and re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(base), fetched):
                     seen.add(path.lower())
-                    out.append((base, "download", ""))
+                    out.append((base, "download", "", True))
                     break
                 text = _read(path)
                 if text is None:
@@ -221,7 +229,7 @@ def script_files(command: str, cwd: str, depth: int = 3) -> list[tuple[str, str,
                 shell = ext in _SHELL_EXT or (ext not in _CODE_EXT and (
                     "sh" in first if first.startswith("#!") else re.match(r"^(?:\w*sh|source|\.|call|cmd|pwsh|powershell)$", name)))
                 text = _COMMENT.sub("", text)
-                out.append((base, "shell" if shell else "code", text))
+                out.append((base, "shell" if shell else "code", text, _recent(path)))
                 if shell and left:
                     visit(text, here, left - 1)
                 break

@@ -66,6 +66,7 @@ def gate_request(payload: dict, log: EventLog, policy: dict, project: Path | str
         rules=[f["rule"] for f in verdict.findings],
         source="gate",
         **({"allow": option} if option else {}),
+        **{k: str(payload[k])[:100] for k in ("agent", "via") if payload.get(k)},
     )
     return {
         "decision": "ask" if ask else "allow" if allowed else "block",

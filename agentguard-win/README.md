@@ -56,15 +56,42 @@ always do, in VS Code, a terminal or another app; no sandbox or extra window is 
   command, file and web call **before** it runs. Dangerous ones are blocked. Writing outside
   the project or opening an unknown website asks you first. If the guard is not running, the
   hook lets Claude work normally.
-- **opencode**: the same check, with the plugin from `ag init --opencode` under `ag run`.
-- **Other agents** (Codex, Copilot, ...): there is no hook. The guard watches their processes and
+- **Copilot, Codex, Antigravity, Gemini CLI, Cursor, Qwen Code, Factory Droid, Devin/Windsurf,
+  Kiro, opencode**: the same check, see [Hooks for other agents](#hooks-for-other-agents).
+- **Other agents** (Aider, Goose, Amp, Crush, Cline, ...): there is no hook. The guard watches their processes and
   ends a dangerous command **after** it has started, so a very fast one can slip through.
 
-MCP tools are not checked. Programs you start yourself in the VS Code terminal look the same
+Programs you start yourself in the VS Code terminal look the same
 as those of an agent that lives inside the editor (such as Copilot). There the guard only ends
 destructive commands, download-and-run and credential theft tools; other matches are alerts.
 Update AgentGuard by opening the new installer yourself: an agent is not allowed to stop the
 running guard, and that includes replacing it. `ag pause` / `ag resume` switch it off and on.
+
+### Hooks for other agents
+
+`ag install` adds a hook for every agent whose settings folder exists, and the guard does the
+same at each start for agents you install later. The rest of the settings file is kept, with a
+copy in `*.agentguard-backup`. Switch single agents off under Settings in the app.
+
+| Agent | File | Can it ask you? |
+|---|---|---|
+| GitHub Copilot | `~/.copilot/hooks/agentguard.json` | yes |
+| Codex | `~/.codex/hooks.json` | no; approve the hook once with `/hooks` |
+| Google Antigravity | `~/.gemini/config/hooks.json` | yes |
+| Gemini CLI | `~/.gemini/settings.json` | no |
+| Cursor | `~/.cursor/hooks.json` | for commands and MCP tools |
+| Qwen Code | `~/.qwen/settings.json` | yes |
+| Factory Droid | `~/.factory/settings.json` | no |
+| Devin / Windsurf | `%APPDATA%\devin\config.json` | no |
+| Kiro | `~/.kiro/hooks/agentguard.json` | no |
+| opencode | `~/.config/opencode/plugins/agentguard.js` | no |
+
+Where an agent cannot ask, the action is blocked and you can allow it in the app. A script
+file with a dangerous command in it is then only an alert. If the hook program itself fails,
+most of these agents run the call anyway; the process watcher stays as the second layer.
+
+**MCP tools:** the guard checks the paths, commands, code and web addresses in the arguments.
+It cannot see what the MCP server does with them.
 
 ## Quick start (one-command demo)
 
@@ -323,6 +350,8 @@ are rejected (the run refuses to start with an invalid policy).
   trim the list to what you actually use. Loopback is always allowed unless `loopback_ok`
   is false. Raw IPs are always blocked and cannot be allowlisted.
 - `extra_block_patterns` / `extra_deny_paths`: your own regexes -> block.
+- `protected_folders`: folders agents may not touch (also under Settings in the app). A command
+  is matched by the folder name in it, so a relative path from inside that folder is missed.
 - `ignore_rules`: names of rules to switch off (e.g. `"obfuscation"`).
 - `allow_write_outside_project`: set true to stop blocking writes outside the project
   (system directories are still blocked).
@@ -358,8 +387,11 @@ be asked, this is an alert. Websites and `.env` in a script file are not reporte
 ordinary programs use both.
 
 Not covered: values that exist only while a program runs, imported modules, `make` and other
-build tools, scripts above 512 KB, and deletes through a language's own functions such as
-Python's `shutil.rmtree`.
+build tools, and scripts above 512 KB.
+
+Deleting a folder from inside a program (`shutil.rmtree`, `fs.rm` with `recursive`, `rimraf`,
+`[IO.Directory]::Delete`) is a question too. In a script file this counts only when the file
+was changed in the last 24 hours, so your old build scripts do not ask.
 
 ### When something is blocked by mistake
 
@@ -485,6 +517,8 @@ agwin/gateway.py                gate request -> verdict -> audit event
 agwin/rules.py                  command / path / URL rules
 agwin/inert.py                  text that is only stored, printed or searched for
 agwin/unhide.py                 disguised commands, base64, script files
+agwin/hooks.py                  hooks for the other agents: read calls, answer, install
+agwin/settings.py               app settings + check for a newer version
 agwin/reviews.py                commands the gate has already decided about
 agwin/policy.py                 default policy, validation, allowlist matching
 agwin/winproc.py                Win32 process enumeration + PEB command line + terminate_tree (ctypes)

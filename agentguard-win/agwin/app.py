@@ -5,7 +5,7 @@ import os
 
 from pathlib import Path
 
-from . import guard, policy, scanner, state
+from . import claude_hook, guard, hooks, policy, scanner, settings, state
 from .dashboard import build_state
 from .events import read_session_events, iso_now
 
@@ -35,7 +35,73 @@ class Api:
             except OSError:
                 pass
         return {"state": st, "paused": guard.is_paused(self.home),
-                "allowed": self._allowed(), "version": state.VERSION}
+                "allowed": self._allowed(), "version": state.VERSION,
+                "update": settings.newer_version(self.home)}
+
+    def get_settings(self):
+        """What the Settings page shows."""
+        cfg = settings.load(self.home)
+        try:
+            pol, _src = policy.load_policy(None, self.home)
+            error = ""
+        except policy.PolicyError as exc:
+            pol, error = policy.default_policy(), str(exc)
+        agents = [{"id": "claude", "title": "Claude Code", "on": claude_hook.device_hook_set(), "note": ""}]
+        agents += [{"id": a, "title": info["title"], "on": hooks.installed(a), "note": info.get("note", "")}
+                   for a, info in hooks.AGENTS.items() if hooks.present(a) or hooks.installed(a)]
+        return {"agents": agents, "folders": pol["protected_folders"], "error": error,
+                "outside": pol["allow_write_outside_project"], "notify": cfg["notify"],
+                "update_check": cfg["update_check"]}
+
+    def set_agent(self, agent, on):
+        try:
+            if agent == "claude":
+                claude_hook.set_device_hook(claude_hook.program() if on else None, self.home)
+            elif agent in hooks.AGENTS:
+                off = [a for a in settings.load(self.home)["hooks_off"] if a != agent]
+                settings.save(self.home, hooks_off=off if on else off + [agent])
+                hooks.set_hook(agent, bool(on))
+            return {"ok": True}
+        except (OSError, ValueError) as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def set_option(self, name, on):
+        try:
+            if name == "outside":
+                policy.change(self.home, allow_write_outside_project=bool(on))
+            elif name in ("notify", "update_check"):
+                settings.save(self.home, **{name: bool(on)})
+            return {"ok": True}
+        except (OSError, ValueError, policy.PolicyError) as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def add_website(self, host):
+        host = str(host).strip().lower()
+        host = host.split("://", 1)[-1].split("/", 1)[0].split(":", 1)[0]
+        return self._change(hosts=[host]) if host else {"ok": False, "error": "Type a website name first."}
+
+    def add_folder(self):
+        import webview
+        window = webview.windows[0]
+        picked = window.create_file_dialog(getattr(getattr(webview, "FileDialog", None), "FOLDER", 20))
+        return self._folders(add=str(picked[0])) if picked else {"ok": True}
+
+    def remove_folder(self, folder):
+        return self._folders(remove=folder)
+
+    def _folders(self, add=None, remove=None):
+        try:
+            now = [f for f in policy.load_policy(None, self.home)[0]["protected_folders"] if f != remove]
+            if add and len([p for p in Path(add).parts]) < 2:
+                return {"ok": False, "error": "Choose a folder, not a whole drive."}
+            policy.change(self.home, protected_folders=now + ([add] if add and add not in now else []))
+            return {"ok": True}
+        except (OSError, ValueError, policy.PolicyError) as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def open_download(self):
+        import webbrowser
+        return webbrowser.open(settings.RELEASES_PAGE)
 
     # The Allow button lives only here, in the window. The local web page has no such call,
     # because an agent could send it too.

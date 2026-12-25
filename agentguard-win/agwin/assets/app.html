@@ -65,11 +65,29 @@
   #trustText{white-space:pre-wrap;font-family:ui-monospace,Consolas,monospace;font-size:11px;color:#c4c4c4;
              margin:0;max-height:300px;overflow:auto;line-height:1.5;}
   footer{margin-top:16px;color:#6f6f6f;font-size:10.5px;display:flex;justify-content:space-between;}
+  .banner{display:none;align-items:center;justify-content:space-between;background:#12384d;border-radius:6px;padding:7px 14px;margin-bottom:12px;}
+  .banner .link{color:var(--accent);}
+  nav{display:flex;gap:4px;margin-left:28px;margin-right:auto;}
+  .tab{border:none;color:var(--muted);padding:5px 11px;}
+  .tab.on{color:var(--ink);background:#2d2d2d;}
+  #settingsPage .card{margin-bottom:12px;}
+  .small{padding:4px 11px;font-size:12px;}
+  .opt{display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid #303030;}
+  .opt:first-child{border-top:none;}
+  .opt label{display:flex;align-items:center;gap:10px;cursor:pointer;min-width:0;overflow-wrap:anywhere;}
+  .opt input{accent-color:var(--accent);width:15px;height:15px;flex:none;}
+  .opt .hint{color:var(--muted);font-size:11.5px;}
+  .opt button{margin-left:auto;}
+  #siteForm{display:flex;gap:8px;}
+  #siteForm input{flex:1;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:5px 9px;}
+  #settingsError{color:var(--bad);}
+  :focus-visible{outline:2px solid var(--accent);outline-offset:1px;}
   @media (max-width:820px){ .stats{flex-wrap:wrap} .stat{flex:1 1 45%;border-left:none;border-top:1px solid var(--line)} .cols{grid-template-columns:1fr} }
 </style>
 </head>
 <body>
 <div class="wrap">
+  <div class="banner" id="update"><span id="updateText"></span><button class="link" id="updateBtn" type="button">Download</button></div>
   <header>
     <div class="brand">
       <div class="mark">
@@ -79,9 +97,33 @@
       </div>
       <span>AgentGuard</span>
     </div>
+    <nav><button class="tab on" id="tabHome" type="button">Activity</button><button class="tab" id="tabSettings" type="button">Settings</button></nav>
     <div class="status"><span class="dot" id="dot"></span><span id="statusText">Loading</span></div>
   </header>
 
+  <main id="settingsPage" hidden>
+    <section class="card">
+      <div class="card-head"><h2>AI agents that ask AgentGuard first</h2></div>
+      <div id="agents"></div>
+      <p class="note">Other agents are watched while they run. A dangerous command of theirs is ended just after it starts.</p>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Folders agents may not touch</h2><button id="addFolder" class="small" type="button">Add folder</button></div>
+      <div id="folders"></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Allowed websites</h2></div>
+      <form id="siteForm"><input id="site" type="text" placeholder="docs.example.com" aria-label="Website to allow"><button class="small" type="submit">Allow website</button></form>
+      <p class="note">Websites you allowed are listed under Activity, where you can remove them.</p>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Options</h2></div>
+      <div id="options"></div>
+    </section>
+    <p class="note" id="settingsError" role="alert"></p>
+  </main>
+
+  <div id="homePage">
   <section class="hero">
     <h1 id="headline">Monitoring active</h1>
     <p id="subline">Guard process session</p>
@@ -121,6 +163,8 @@
     <div class="card-head"><h2>Trust report</h2><button class="link" id="closeTrust" type="button">Close</button></div>
     <pre id="trustText"></pre>
   </section>
+
+  </div>
 
   <footer><span id="footLeft">Local only</span><span id="version">AgentGuard</span></footer>
 </div>
@@ -184,7 +228,53 @@ function renderAllowed() {
   document.getElementById("allowedCard").style.display = state.allowed.length ? "block" : "none";
 }
 
+function row(text, hint, on, change) {
+  const d = el("div", "opt"), l = el("label"), i = el("input");
+  i.type = "checkbox"; i.checked = on;
+  i.addEventListener("change", () => save(change(i.checked)));
+  l.append(i, el("span", "", text));
+  d.appendChild(l);
+  if (hint) d.appendChild(el("span", "hint", hint));
+  return d;
+}
+
+async function save(promise) {
+  let error = "";
+  try { const res = await promise; if (res && res.ok === false) error = res.error; }
+  catch (e) { error = "Could not save this setting."; }
+  await loadSettings();
+  document.getElementById("settingsError").textContent = error;
+}
+
+async function loadSettings() {
+  const s = await api("get_settings");
+  document.getElementById("settingsError").textContent = s.error;
+  document.getElementById("agents").replaceChildren(...s.agents.map(a =>
+    row(a.title, a.on ? a.note : "", a.on, on => api("set_agent", a.id, on))));
+  document.getElementById("options").replaceChildren(
+    row("Let agents write outside the project folder without asking", "", s.outside, on => api("set_option", "outside", on)),
+    row("Show a Windows notification when something is blocked", "", s.notify, on => api("set_option", "notify", on)),
+    row("Check once a day for a new version", "asks github.com", s.update_check, on => api("set_option", "update_check", on)));
+  document.getElementById("folders").replaceChildren(...(s.folders.length ? s.folders.map(f => {
+    const d = el("div", "opt"), b = el("button", "small", "Remove");
+    b.type = "button";
+    b.addEventListener("click", () => save(api("remove_folder", f)));
+    d.append(el("span", "", f), b);
+    return d;
+  }) : [el("div", "empty", "No folder added. Agents can read files outside the project.")]));
+}
+
+function show(settings) {
+  document.getElementById("settingsPage").hidden = !settings;
+  document.getElementById("homePage").hidden = settings;
+  document.getElementById("tabSettings").classList.toggle("on", settings);
+  document.getElementById("tabHome").classList.toggle("on", !settings);
+  if (settings) loadSettings();
+}
+
 function render(r) {
+  document.getElementById("update").style.display = r.update ? "flex" : "none";
+  document.getElementById("updateText").textContent = "AgentGuard " + (r.update || "") + " is available.";
   state.allowed = r.allowed || [];
   document.getElementById("version").textContent = "AgentGuard " + (r.version || "");
   renderAllowed();
@@ -256,6 +346,16 @@ async function refresh() {
 }
 
 function wire() {
+  document.getElementById("tabHome").addEventListener("click", () => show(false));
+  document.getElementById("tabSettings").addEventListener("click", () => show(true));
+  document.getElementById("updateBtn").addEventListener("click", () => api("open_download"));
+  document.getElementById("addFolder").addEventListener("click", () => save(api("add_folder")));
+  document.getElementById("siteForm").addEventListener("submit", e => {
+    e.preventDefault();
+    const box = document.getElementById("site");
+    save(api("add_website", box.value));
+    box.value = "";
+  });
   document.getElementById("refreshBtn").addEventListener("click", refresh);
   document.getElementById("toggleBtn").addEventListener("click", async () => {
     try { await api(state.paused ? "resume" : "pause"); await refresh(); } catch (e) {}

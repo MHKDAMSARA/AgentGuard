@@ -384,7 +384,7 @@ def cmd_guard(argv: list[str]) -> int:
             enforce=not args.monitor_only, interval=args.interval,
             include_editors=args.include_editors, extra_names=extra,
             quiet=args.quiet, max_seconds=args.duration, notify=args.notify,
-            heuristic=args.heuristic,
+            heuristic=args.heuristic, sync_hooks=args.quiet and args.notify,
         )
     except ValueError as exc:
         _eprint("error: %s" % exc)
@@ -414,6 +414,10 @@ def cmd_install(argv: list[str]) -> int:
         print("Claude Code hook installed (terminal and VS Code): %s" % claude_hook._user_settings_file())
     except (OSError, ValueError) as exc:
         _eprint("warning: Claude Code hook not installed: %s" % exc)
+    from . import hooks, settings
+    for agent, result in hooks.sync(settings.load(state.ag_home())["hooks_off"]).items():
+        note = hooks.AGENTS[agent].get("note")
+        print("%s hook: %s%s" % (hooks.AGENTS[agent]["title"], result, " (%s)" % note if note and result == "on" else ""))
     if not args.no_start:
         guard.stop_running_guard()  # never two guards at once, e.g. after an update
         try:
@@ -439,6 +443,10 @@ def cmd_uninstall(argv: list[str]) -> int:
         claude_hook.set_device_hook(None, None)
     except (OSError, ValueError) as exc:
         _eprint("warning: Claude Code hook not removed: %s" % exc)
+    from . import hooks
+    for agent, result in hooks.remove_all().items():
+        if result != "off":
+            _eprint("warning: %s hook %s" % (agent, result))
     print("running guard stopped: %s" % (("yes (pid %s)" % stopped) if stopped else "no"))
     print("autostart entry removed: %s" % ("yes" if removed else "not present"))
     return 0
@@ -564,6 +572,9 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "claude-hook":  # used by ag.exe; the python version starts the script itself
         from . import claude_hook
         return claude_hook.main(rest)
+    if cmd == "agent-hook":
+        from . import hooks
+        return hooks.main(rest)
     handlers = {
         "run": cmd_run, "watch": cmd_watch, "guard": cmd_guard, "install": cmd_install,
         "uninstall": cmd_uninstall, "log": cmd_log, "dashboard": cmd_dashboard,

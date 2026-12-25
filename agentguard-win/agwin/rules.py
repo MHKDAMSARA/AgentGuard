@@ -171,13 +171,13 @@ _BLOCK_RULES.append({
     "message": "Tries to pause, stop or change AgentGuard itself",
     "patterns": [
         r"(?i)\bguard\.paused\b",
-        r"(?i)\.agentguard(?:-win)?[\\/]+[\"']?policy\.json\b",
+        r"(?i)\.agentguard(?:-win)?[\\/]+[\"']?(?:policy|settings|active)\.json\b",
         r"(?i)\b(?:ag\.(?:exe|py)|agentguard\.exe)[\"']?\s+(?:pause|uninstall)\b",
         r"(?i)(?:^|[;&|\n])\s*ag\s+(?:pause|uninstall)\s*(?=$|[;&|\n])",
         r"(?i)\b(?:taskkill|stop-process|spps|pskill)\b[^\n]*\b(?:agentguard|ag\.exe)",
     ],
 })
-_GUARD_FILES_RE = re.compile(r"(?i)\\\.agentguard-win(?:\\|$)|\\guard\.paused$|\\\.agentguard\\policy\.json$")
+_GUARD_FILES_RE = re.compile(r"(?i)\\programs\\agentguard(?:\\|$)|\\hooks\\agentguard\.json$|\\plugins\\agentguard\.js$|\\\.agentguard-win(?:\\|$)|\\guard\.paused$|\\\.agentguard\\policy\.json$")
 
 _ALERT_RULES: list[dict] = [
     {
@@ -365,7 +365,7 @@ def check_scripts(command: str, cwd: str) -> tuple[list[dict], str]:
     """
     findings: list[dict] = []
     texts: list[str] = []
-    for name, kind, text in unhide.script_files(inert.split(command)[0], cwd):
+    for name, kind, text, recent in unhide.script_files(inert.split(command)[0], cwd):
         if kind == "download":
             hits = [_finding("download_and_execute", "high", "block", "Runs a file that it has just downloaded")]
         elif kind == "shell":
@@ -373,6 +373,8 @@ def check_scripts(command: str, cwd: str) -> tuple[list[dict], str]:
             hits = _match(_BLOCK_RULES, "block", shell_text) + _match(_BLOCK_RULES, "block", code)
         else:
             hits = _match(_BLOCK_RULES, "block", text)
+        if kind != "download" and recent:  # an older script with a clean-up step is ordinary work
+            hits += _tree_delete(text)
         for f in hits:
             findings.append(dict(f, message="In %s: %s" % (name, f["message"]),
                                  **({} if f["rule"] == SELF_PROTECTION else {"soft": True, "script": name})))
@@ -403,8 +405,41 @@ def _sensitive(path_text: str, depth: int = 2) -> bool:
     return depth > 0 and any(_sensitive(d, depth - 1) for d in unhide.decoded(path_text))
 
 
+# Deleting a folder through a program instead of a delete command. Build scripts do this too,
+# so it is a question for the user where possible.
+_TREE_DELETE = re.compile(
+    r"(?i)\brmtree\s*\(|\bfs(?:p|\.promises)?\.rm(?:dir)?(?:Sync)?\s*\([^)]*recursive|\brm(?:dir)?Sync\s*\([^)]*recursive"
+    r"|\bfse?\.(?:remove|emptyDir)(?:Sync)?\s*\(|\bFileUtils\.(?:rm_r|rm_rf|remove_dir)\b"
+    r"|\[(?:System\.)?IO\.Directory\]::Delete\s*\([^)]*,|(?:^|[;&|(\n]\s*|\b(?:npx|bunx|pnpx)\s+)rimraf\s+\S"
+    r"|\bfind\s+\S+\s+-delete\b")
+
+
+def _tree_delete(text: str) -> list[dict]:
+    if not any(_TREE_DELETE.search(t) for t in [text] + unhide.views(text)):
+        return []
+    return [dict(_finding("recursive_delete", "high", "block", "Deletes a whole folder from inside a program"), soft=True)]
+
+
+def _folder_pattern(folder: str) -> str:
+    parts = [p for p in re.split(r"[\\/]+", folder.strip()) if p]
+    if not parts:
+        return r"(?!)"
+    drive = re.match(r"^([A-Za-z]):$", parts[0])
+    head = r"(?:\b%s:|/(?:mnt/)?%s)" % (drive.group(1), drive.group(1)) if drive else r"[\\/]*" + re.escape(parts[0])
+    return head + "".join(r"[\\/]+" + re.escape(p) for p in parts[1:]) + r"(?=$|[\\/\s\"'`;|&),])"
+
+
+def _protected(text: str, pol: dict) -> list[dict]:
+    out = []
+    for folder in pol.get("protected_folders", []):
+        pattern = _folder_pattern(folder)
+        if any(re.search(pattern, t, re.I) for t in (text, re.sub(r"['\"^`]|\\(?= )", "", text))):
+            out.append(_finding("protected_folder", "high", "block", "Touches a folder you protected: %s" % folder))
+    return out
+
+
 def _scan(text: str, path_text: str, pol: dict) -> list[dict]:
-    findings: list[dict] = []
+    findings: list[dict] = _tree_delete(text) + _protected(path_text, pol)
     if _sensitive(path_text):
         findings.append(_finding("sensitive_path", "high", "block",
                                  "Command touches a sensitive path (SSH/AWS keys, .env, credentials, browser secrets)"))
@@ -484,7 +519,7 @@ def _verdict(findings: list) -> Verdict:
 
 def _is_write_tool(tool: str) -> bool:
     return (tool or "").lower() in {"write", "edit", "patch", "multiedit", "notebookedit",
-                                    "create", "delete", "move", "apply_patch"}
+                                    "create", "delete", "move", "apply_patch", "delete_tree"}
 
 
 def _is_read_tool(tool: str) -> bool:
@@ -503,6 +538,9 @@ def check_path(path: str, tool: str = "read", project: Path | str | None = None,
     if SENSITIVE_PATH_RE.search(scan):
         findings.append(_finding("sensitive_path", "high", "block",
                                  "Touches a sensitive path (keys / credentials / .env / browser secrets)"))
+    findings += _protected(os.path.abspath(raw) if project is None else os.path.abspath(os.path.join(str(project), raw)), pol)
+    if (tool or "").lower() == "delete_tree":
+        findings.append(dict(_finding("destructive_command", "high", "block", "Deletes a whole folder"), soft=True))
     if _is_write_tool(tool) and _GUARD_FILES_RE.search(os.path.normpath(scan)):
         findings.append(_finding(SELF_PROTECTION, "critical", "block",
                                  "Tries to change AgentGuard's own files"))

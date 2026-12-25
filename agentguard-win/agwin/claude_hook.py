@@ -15,7 +15,7 @@ import os
 import sys
 
 MARK = "claude_hook.py"
-TOOLS = "Bash|PowerShell|Monitor|Read|Write|Edit|MultiEdit|NotebookEdit|Glob|Grep|WebFetch"
+TOOLS = "Bash|PowerShell|Monitor|Read|Write|Edit|MultiEdit|NotebookEdit|Glob|Grep|WebFetch|mcp__.*"
 
 
 def _inside(path, folder):
@@ -30,6 +30,8 @@ def to_payload(event):
     tool = str(event.get("tool_name") or "")
     args = event.get("tool_input") or {}
     cwd = str(event.get("cwd") or os.getcwd())
+    if tool.startswith("mcp__"):
+        return None  # see hooks.py
     if args.get("command"):
         return {"tool": "bash", "command": str(args["command"]), "cwd": cwd}
     if args.get("url"):
@@ -47,6 +49,14 @@ def to_payload(event):
     own = [os.environ.get("TEMP") or os.path.join(claude, "tmp"), os.path.join(claude, "projects"), os.path.join(claude, "plans")]
     return {"tool": tool.lower(), "path": path,
             "own_area": any(_inside(path, os.path.abspath(o)) for o in own)}
+
+
+def _mcp_calls(event):
+    try:
+        from . import hooks
+    except ImportError:  # started directly as a script
+        import hooks
+    return hooks.requests("claude", event)
 
 
 def device_gate(home):
@@ -91,19 +101,28 @@ def main(argv):
     try:
         event = json.loads(sys.stdin.buffer.read().decode("utf-8"))
         payload = to_payload(event)
-        if payload is None:
+        calls = [payload]
+        if str(event.get("tool_name") or "").startswith("mcp__"):
+            calls = _mcp_calls(event)
+        if not calls or calls[0] is None:
             return 0
         url = device_gate(argv[1]) if device else argv[0]
         if url is None:
             return 0  # background guard not running
-        if device:
-            payload["project"] = os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd")
-        try:
-            verdict = ask_gate(url, payload)
-        except OSError as exc:
-            if device and not isinstance(exc, TimeoutError):  # too slow is not "not running"
-                return 0  # guard has just stopped
-            raise
+        verdict = None
+        for payload in calls:
+            if device:
+                payload["project"] = os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd")
+            try:
+                v = ask_gate(url, payload)
+            except OSError as exc:
+                if device and not isinstance(exc, TimeoutError):  # too slow is not "not running"
+                    return 0  # guard has just stopped
+                raise
+            if verdict is None or v["decision"] == "block" or verdict["decision"] == "allow":
+                verdict = v
+            if v["decision"] == "block":
+                break
         if verdict["decision"] == "allow":
             return 0
         if verdict["decision"] == "ask":
@@ -142,6 +161,15 @@ def _user_settings_file():
 def _is_ours(hook):
     words = [str(hook.get("command", ""))] + [str(a) for a in hook.get("args") or []]
     return "--device" in words and any(w.endswith(MARK) or w == "claude-hook" for w in words)
+
+
+def device_hook_set():
+    try:
+        with open(_user_settings_file(), encoding="utf-8-sig") as f:
+            groups = json.load(f).get("hooks", {}).get("PreToolUse", [])
+        return any(_is_ours(h) for g in groups for h in g.get("hooks", []))
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 def set_device_hook(program, home):

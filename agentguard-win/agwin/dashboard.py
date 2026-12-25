@@ -143,7 +143,8 @@ class DashboardServer:
                     policy, _src = load_policy(meta.get("project"), home)
                     log = EventLog(home, use_sid)
                     project = payload.get("project") if device else meta.get("project")
-                    result = gateway.gate_request(payload, log, policy, project, can_ask=device)
+                    result = gateway.gate_request(payload, log, policy, project,
+                                                  can_ask=device and payload.get("can_ask") is not False)
                     self._json(result)
                 except PolicyError as exc:
                     self._json({"error": "policy: %s" % exc}, 500)

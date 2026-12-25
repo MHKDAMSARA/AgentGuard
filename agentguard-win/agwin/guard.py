@@ -14,10 +14,11 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
-from . import detect, state, procs
+from . import detect, settings, state, procs
 from .dashboard import DashboardServer
 from .events import EventLog, count_decisions, iso_now, read_session_events
 from .monitor import Monitor
@@ -97,16 +98,28 @@ def is_store_process(pid: int) -> bool:
     return "\\windowsapps\\" in cmd
 
 
+def _update_notice(home, notifier) -> None:
+    """Once a day: is there a newer version? One notification per version."""
+    told = None
+    while notifier:
+        if settings.load(home)["update_check"]:
+            new = settings.newer_version(home, fetch=True)
+            if new and new != told:
+                told = new
+                notifier("AgentGuard %s is available" % new, "Open AgentGuard to download it.")
+        time.sleep(3600)
+
+
 def guard_session(home=None, port: int = DEFAULT_PORT, dashboard: bool = True,
                   enforce: bool = True, interval: float = 0.8,
                   include_editors: bool = False, extra_names=None,
                   quiet: bool = False, max_seconds: float | None = None,
-                  notify: bool = False, heuristic: bool = True) -> dict:
+                  notify: bool = False, heuristic: bool = True, sync_hooks: bool = False) -> dict:
     home = state.ensure_dirs(home or state.ag_home())
     notifier = None
     if notify:
         from .notify import toast
-        notifier = lambda title, message: toast(title, message)
+        notifier = lambda title, message: settings.load(home)["notify"] and toast(title, message)
     try:
         policy, policy_source = load_policy(None, home)
     except PolicyError as exc:
@@ -151,6 +164,15 @@ def guard_session(home=None, port: int = DEFAULT_PORT, dashboard: bool = True,
             print("  live        : %s" % dash.view_url)
         print("  Waiting for an AI agent (claude, codex, opencode, ...) to start. Ctrl+C to stop.")
         print("")
+
+    if sync_hooks and not os.environ.get("AG_HOME") and autostart_value() == build_guard_command()[0]:
+        # Only the installed guard: agents that were added since the last start get their hook.
+        from . import hooks
+        for agent, result in hooks.sync(settings.load(home)["hooks_off"]).items():
+            if result != "off":
+                log.emit("system", target="%s hook" % agent, reason="Hook " + result,
+                         decision="info" if result == "on" else "alert")
+    threading.Thread(target=_update_notice, args=(home, notifier), daemon=True).start()
 
     mon = Monitor(home, sid, None, log, policy, enforce=enforce, notify=notifier)
     mon.start([])

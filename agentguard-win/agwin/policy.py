@@ -35,6 +35,7 @@ DEFAULT_POLICY: dict = {
     "extra_allow_hosts": [],   # hosts you allowed in the app, on top of allow_hosts
     "allow_exact": [],         # single actions you allowed in the app: {"id", "text"}
     "extra_deny_paths": [],
+    "protected_folders": [],   # plain folder paths that agents may not touch
     "extra_block_patterns": [],
     "ignore_rules": [],
     "allow_write_outside_project": False,
@@ -98,7 +99,7 @@ def normalize_policy(raw: dict | None) -> dict:
                 raise
         if not _HOSTNAME_RE.match(h):
             raise PolicyError("invalid allow_hosts entry: %s" % host)
-    for key in ("ignore_rules", "extra_block_patterns", "extra_deny_paths"):
+    for key in ("ignore_rules", "extra_block_patterns", "extra_deny_paths", "protected_folders"):
         if not isinstance(pol.get(key), list) or not all(isinstance(x, str) for x in pol[key]):
             raise PolicyError("%s must be a list of strings" % key)
     for pat in pol["extra_block_patterns"] + pol["extra_deny_paths"]:
@@ -138,6 +139,17 @@ def load_policy(project: Path | str | None = None, home: Path | str | None = Non
     return normalize_policy(raw), str(path)
 
 
+def change(home: Path | str, **fields) -> None:
+    """Set single fields of the policy of this device; the rest of the file is kept."""
+    path = Path(home) / "policy.json"
+    raw = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"version": 1}
+    raw.update(fields)
+    normalize_policy(raw)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(raw, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
 def allow(home: Path | str, hosts=(), exact: dict | None = None, remove: str | None = None) -> None:
     """Add to (or remove from) what the user allowed in the policy of this device."""
     path = Path(home) / "policy.json"
@@ -148,11 +160,7 @@ def allow(home: Path | str, hosts=(), exact: dict | None = None, remove: str | N
     hosts_now += [h for h in hosts if h not in hosts_now]
     if exact and all(x["id"] != exact["id"] for x in exact_now):
         exact_now.append(exact)
-    raw.update(extra_allow_hosts=hosts_now, allow_exact=exact_now)
-    normalize_policy(raw)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(raw, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    change(home, extra_allow_hosts=hosts_now, allow_exact=exact_now)
 
 
 def write_default_policy(path: Path | str, force: bool = False) -> Path:

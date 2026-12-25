@@ -22,30 +22,38 @@ Windows Settings > Apps. To build the installer yourself, see
 
 | Agent | Protection |
 |---|---|
-| Claude Code (terminal and VS Code) | Every command, file and web call is checked **before** it runs |
-| opencode, started with `ag run` | The same check, through a plugin |
-| Copilot, Codex, Antigravity, Gemini CLI, Aider and others | Their processes are watched; a dangerous command is ended just **after** it starts |
+| Claude Code (terminal and VS Code) | Commands, files, websites and MCP tools are checked **before** they run |
+| Copilot, Codex, Antigravity, Gemini CLI, Cursor, Qwen Code, Factory Droid, Devin/Windsurf, Kiro, opencode | The same check, through each agent's own hooks |
+| Aider, Goose, Amp, Crush, Cline and others | Their processes are watched; a dangerous command is ended just **after** it starts |
+
+The hook is added by itself when the agent is on your PC. Codex asks you to approve it once:
+type `/hooks` in Codex. Only Claude Code has been tested in daily use so far. The other hooks
+follow each agent's documentation and pass automatic tests; tell us if one does not work.
 
 ## What happens to a dangerous action
 
 - **Blocked:** recursive deletes, secret files, unknown websites, password-stealing tools,
   and attempts to switch AgentGuard off. This includes commands disguised with quotes,
   variables or base64.
-- **You are asked** (Claude Code): writing outside the project, opening an unknown page, or
-  running a script file that contains a dangerous command.
+- **You are asked**, or it is blocked when the agent cannot ask: writing outside the project,
+  or opening an unknown page.
+- **You are asked**, or it is only noted when the agent cannot ask: running a script file that
+  contains a dangerous command.
 - **Noted:** installing packages, registry changes and similar.
 
 If something is blocked by mistake, press **Allow** next to it in the AgentGuard window.
-**Remove** undoes that.
+**Remove** undoes that. Under **Settings** you can protect your own folders, allow websites and
+switch the check off for a single agent.
 
 ## What it cannot do
 
 AgentGuard is an extra layer, not a sandbox. It runs with your own rights and recognises
 dangerous text, so an agent that really tries can still find a way around it. For agents
-without a check beforehand, a very fast command can finish before it is stopped. MCP tools
-are not checked. If you need a hard boundary, use a virtual machine.
+without a check beforehand, a very fast command can finish before it is stopped. For MCP tools
+it sees the arguments, not what the tool does with them. If you need a hard boundary, use a virtual machine.
 
-Everything stays on your PC: AgentGuard has no account and sends nothing to a server.
+Everything stays on your PC: AgentGuard has no account and sends no data about you. Once a day it
+asks GitHub whether there is a newer version; you can switch that off under Settings.
 
 ## More
 

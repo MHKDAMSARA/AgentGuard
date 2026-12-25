@@ -231,7 +231,7 @@ class Monitor:
                 v = rules.apply_allowed(cmd, rules.check_process(cmd, self.policy), self.policy)
             except Exception:
                 v = rules.Verdict("allow", [], "rule check failed")
-            if not v.findings and HOOK_CMD_RE.search(cmd):
+            if not v.findings and (HOOK_CMD_RE.search(cmd) or len(cmd) < 600 and " agent-hook " in cmd):
                 continue  # our own hook, once per tool call; the gate logs the call itself
 
             # Scope alert: the command mentions paths outside the declared scope.
