@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import ipaddress
 import json
+import os
 import re
 from pathlib import Path
 
@@ -31,6 +32,8 @@ DEFAULT_POLICY: dict = {
         "github.com",
         "codeload.github.com",
     ],
+    "extra_allow_hosts": [],   # hosts you allowed in the app, on top of allow_hosts
+    "allow_exact": [],         # single actions you allowed in the app: {"id", "text"}
     "extra_deny_paths": [],
     "extra_block_patterns": [],
     "ignore_rules": [],
@@ -75,6 +78,12 @@ def normalize_policy(raw: dict | None) -> dict:
     pol.update(copy.deepcopy(raw))
     if not isinstance(pol.get("allow_hosts"), list):
         raise PolicyError("allow_hosts must be a list of hostnames")
+    if not isinstance(pol.get("extra_allow_hosts"), list):
+        raise PolicyError("extra_allow_hosts must be a list of hostnames")
+    pol["allow_hosts"] += [h for h in pol["extra_allow_hosts"] if h not in pol["allow_hosts"]]
+    if not isinstance(pol.get("allow_exact"), list) or not all(
+            isinstance(x, dict) and isinstance(x.get("id"), str) for x in pol["allow_exact"]):
+        raise PolicyError("allow_exact must be a list of {id, text} entries")
     for host in pol["allow_hosts"]:
         if not isinstance(host, str):
             raise PolicyError("allow_hosts entries must be strings")
@@ -127,6 +136,23 @@ def load_policy(project: Path | str | None = None, home: Path | str | None = Non
     except (OSError, ValueError) as exc:
         raise PolicyError("cannot read policy %s: %s" % (path, exc))
     return normalize_policy(raw), str(path)
+
+
+def allow(home: Path | str, hosts=(), exact: dict | None = None, remove: str | None = None) -> None:
+    """Add to (or remove from) what the user allowed in the policy of this device."""
+    path = Path(home) / "policy.json"
+    raw = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"version": 1}
+    normalize_policy(raw)  # never build on a broken file
+    hosts_now = [h for h in raw.get("extra_allow_hosts", []) if h != remove]
+    exact_now = [x for x in raw.get("allow_exact", []) if x["id"] != remove]
+    hosts_now += [h for h in hosts if h not in hosts_now]
+    if exact and all(x["id"] != exact["id"] for x in exact_now):
+        exact_now.append(exact)
+    raw.update(extra_allow_hosts=hosts_now, allow_exact=exact_now)
+    normalize_policy(raw)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(raw, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
 
 
 def write_default_policy(path: Path | str, force: bool = False) -> Path:

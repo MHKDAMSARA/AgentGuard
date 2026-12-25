@@ -5,7 +5,7 @@ import os
 
 from pathlib import Path
 
-from . import guard, scanner, state
+from . import guard, policy, scanner, state
 from .dashboard import build_state
 from .events import read_session_events, iso_now
 
@@ -34,7 +34,38 @@ class Api:
                     f.write("get_state %s\n" % sid)
             except OSError:
                 pass
-        return {"state": st, "paused": guard.is_paused(self.home)}
+        return {"state": st, "paused": guard.is_paused(self.home),
+                "allowed": self._allowed(), "version": state.VERSION}
+
+    # The Allow button lives only here, in the window. The local web page has no such call,
+    # because an agent could send it too.
+    def _allowed(self):
+        try:
+            pol, _src = policy.load_policy(None, self.home)
+        except policy.PolicyError:
+            return []
+        return ([{"id": h, "text": h} for h in pol["extra_allow_hosts"]]
+                + [{"id": x["id"], "text": str(x.get("text", ""))} for x in pol["allow_exact"]])
+
+    def allow(self, action_id):
+        """Allow a blocked action from the current session's log."""
+        for ev in reversed(read_session_events(self.home, self._sid())):
+            option = (ev.get("detail") or {}).get("allow") or {}
+            if ev.get("decision") == "blocked" and option.get("id") == action_id:
+                if option.get("hosts"):
+                    return self._change(hosts=option["hosts"])
+                return self._change(exact={"id": action_id, "text": ev.get("target", "")})
+        return {"ok": False, "error": "That action is no longer in the log."}
+
+    def remove_allowed(self, item_id):
+        return self._change(remove=item_id)
+
+    def _change(self, **change):
+        try:
+            policy.allow(self.home, **change)
+            return {"ok": True}
+        except (OSError, ValueError, policy.PolicyError) as exc:
+            return {"ok": False, "error": str(exc)}
 
     def pause(self):
         guard.set_paused(True, self.home)

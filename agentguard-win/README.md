@@ -342,6 +342,22 @@ are rejected (the run refuses to start with an invalid policy).
 | `system_path_write` | write under `C:\Windows`, `Program Files` |
 | `policy_custom` | matches `extra_block_patterns` / `extra_deny_paths` |
 
+### When something is blocked by mistake
+
+- Text that is only stored, printed or searched for does not count as a command: commit
+  messages, `grep` patterns, `echo` text, and files written with a heredoc that are not run
+  afterwards. If the guard cannot tell, it still blocks.
+- A match inside a script given to `python`, `node` and similar as a heredoc makes Claude
+  Code ask you (background guard only; `ag run` still blocks it).
+- The app shows an **Allow** button next to a blocked action. For an unknown website it allows
+  that host; otherwise it allows exactly that command or file action, nothing similar. Undo it
+  with **Remove** under "Allowed by you". Both are kept in `AG_HOME\policy.json`
+  (`extra_allow_hosts`, `allow_exact`). The button exists only in the app window, not on the
+  local web page, because an agent could call that page.
+- Commands that pause, uninstall or stop AgentGuard, or change its files, are blocked
+  (`guard_protection`) and have no Allow button. This is a rule like the others, not a hard
+  boundary: an agent running as you can still find another way.
+
 ### Alert rules (allowed, but logged as an alert)
 
 `package_install` (pip install, global npm, winget/choco), `registry_change` (reg add),

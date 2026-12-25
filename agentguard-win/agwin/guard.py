@@ -155,12 +155,29 @@ def guard_session(home=None, port: int = DEFAULT_PORT, dashboard: bool = True,
     mon = Monitor(home, sid, None, log, policy, enforce=enforce, notify=notifier)
     mon.start([])
     last_paused = None
+    policy_path = home / "policy.json"
+
+    def policy_stamp():
+        try:
+            return policy_path.stat().st_mtime_ns
+        except OSError:
+            return None
+    policy_seen = policy_stamp()
     watched: dict[int, str] = {}
     seen: set[int] = set()
     heuristic_seen: set[int] = set()
     detected: list[dict] = []
     try:
         while True:
+            stamp = policy_stamp()
+            if stamp != policy_seen:  # e.g. the Allow button in the app
+                policy_seen = stamp
+                try:
+                    mon.policy = load_policy(None, home)[0]
+                    log.emit("system", target="policy", decision="info", reason="Policy reloaded")
+                except PolicyError as exc:
+                    log.emit("system", target="policy", decision="alert",
+                             reason="Policy not reloaded, the previous one stays active: %s" % exc)
             paused_now = is_paused(home)
             if paused_now != last_paused:
                 mon.enforce = enforce and not paused_now

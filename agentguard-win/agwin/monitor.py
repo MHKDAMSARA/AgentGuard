@@ -17,7 +17,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import rules, procs
+from . import procs, reviews, rules
 from .events import EventLog
 
 IGNORE_DIRS = {
@@ -92,6 +92,7 @@ class Monitor:
         self._job = None  # aslogon.UserProcess when the agent runs as another user
         self._agent_seen = False
         self._editors: set[int] = set()
+        self._user_allowed: set[int] = set()  # shells running a command you allowed
 
     def control(self, job) -> None:
         """Follow and enforce through a job the guard owns, not only the parent chain."""
@@ -146,6 +147,26 @@ class Monitor:
         self.started = False
 
     # -- process tree ------------------------------------------------------
+    def _reviewed(self, pid: int, cmd: str, by_pid: dict, stop: set[int]) -> bool:
+        """The gate or the user has already decided about this process."""
+        rest, _by_user = reviews.match_shell(cmd)
+        if rest is not None and rules.check_command(rest, self.policy).decision != "block":
+            return True
+        if reviews.user_allowed_program(cmd):
+            return True
+        # everything below a shell that runs a command the user allowed
+        ids = {x["id"] for x in self.policy.get("allow_exact", [])}
+        seen = {pid}
+        pid = by_pid.get(pid, {}).get("ppid")
+        while pid in by_pid and pid not in stop and pid not in seen:
+            seen.add(pid)
+            cmd = procs.get_cmdline(pid) or ""
+            if pid in self._user_allowed or reviews.match_shell(cmd)[1] or rules.action_id(cmd) in ids:
+                self._user_allowed.add(pid)
+                return True
+            pid = by_pid[pid].get("ppid")
+        return False
+
     def _proc_loop(self) -> None:
         if not procs.IS_WINDOWS:
             return
@@ -207,7 +228,7 @@ class Monitor:
                                   reason="Command line is hidden from the guard; rules could not be checked")
             cmd = cmd or name
             try:
-                v = rules.check_command(cmd, self.policy)
+                v = rules.apply_allowed(cmd, rules.check_process(cmd, self.policy), self.policy)
             except Exception:
                 v = rules.Verdict("allow", [], "rule check failed")
             if not v.findings and HOOK_CMD_RE.search(cmd):
@@ -238,6 +259,8 @@ class Monitor:
             kill = v.decision == "block" and (
                 pid in agent_tree or self._job is not None
                 or any(f["rule"] in EDITOR_KILL_RULES for f in v.findings))
+            if kill and all(f["rule"] != rules.SELF_PROTECTION for f in v.findings):
+                kill = not self._reviewed(pid, cmd, by_pid, roots)
             if self.enforce and kill:
                 killed = 0
                 try:
@@ -253,11 +276,13 @@ class Monitor:
                         self.log.emit("system", target="agent", decision="alert",
                                       reason="A blocked process could not be ended alone; whole agent stopped")
                 if killed > 0:
+                    option = rules.allow_option(cmd, v)
                     self.log.emit(
                         "enforcement", target=cmd, decision="blocked",
                         reason="ENFORCED: killed process matching policy - " + v.summary,
                         pid=pid, ppid=p.get("ppid"), name=name, killed=killed,
                         rules=[f["rule"] for f in v.findings], cmd=cmd[:1000],
+                        **({"allow": option} if option else {}),
                     )
                     if self.notify:
                         try:

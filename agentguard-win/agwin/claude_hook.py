@@ -109,6 +109,8 @@ def main(argv):
         if verdict["decision"] == "ask":
             return _ask_user("AgentGuard: %s" % verdict.get("summary", "please confirm"))
         reason = "AgentGuard blocked this action: %s" % verdict.get("summary", "policy")
+        if device:
+            reason += "\nDo not work around this. Tell the user; they can allow it in the AgentGuard app."
     except Exception as exc:
         if device:
             return _ask_user("AgentGuard could not check this action: %s" % exc)

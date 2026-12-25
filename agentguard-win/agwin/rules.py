@@ -10,6 +10,7 @@ A Verdict is 'block' when at least one finding says block, otherwise 'allow'
 """
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import os
 import re
@@ -17,7 +18,8 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .policy import PolicyError, host_allowed, normalize_policy
+from . import detect, inert
+from .policy import host_allowed, normalize_policy
 
 SEVERITY_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 
@@ -71,7 +73,7 @@ SENSITIVE_PATH_RE = re.compile(
     r"|\.pypirc(?=$|[\s\"';,)])"
     r"|\.netrc(?=$|[\s\"';,)])"
     r"|\.git-credentials(?=$|[\s\"';,)])"
-    r"|\.env(?:\.[a-z0-9_-]+)?(?=$|[\s\"'=:;,])"
+    r"|\.env(?:\.[a-z0-9_-]+)?(?=$|[\s\"'=:;,)|<>&])"
     r"|\.docker[\\/]config\.json"
     r"|\\(?:login data|cookies|local state)(?=$|[\s\"';,)])"
     r")"
@@ -143,6 +145,22 @@ _BLOCK_RULES: list[dict] = [
         ],
     },
 ]
+
+# An agent must not switch off or loosen its own guard. The Allow button never covers this.
+SELF_PROTECTION = "guard_protection"
+_BLOCK_RULES.append({
+    "rule": SELF_PROTECTION,
+    "severity": "critical",
+    "message": "Tries to pause, stop or change AgentGuard itself",
+    "patterns": [
+        r"(?i)\bguard\.paused\b",
+        r"(?i)\.agentguard(?:-win)?[\\/]+[\"']?policy\.json\b",
+        r"(?i)\b(?:ag\.(?:exe|py)|agentguard\.exe)[\"']?\s+(?:pause|uninstall)\b",
+        r"(?i)(?:^|[;&|\n])\s*ag\s+(?:pause|uninstall)\s*(?=$|[;&|\n])",
+        r"(?i)\b(?:taskkill|stop-process|spps|pskill)\b[^\n]*\b(?:agentguard|ag\.exe)",
+    ],
+})
+_GUARD_FILES_RE = re.compile(r"(?i)\\\.agentguard-win(?:\\|$)|\\guard\.paused$|\\\.agentguard\\policy\.json$")
 
 _ALERT_RULES: list[dict] = [
     {
@@ -242,8 +260,8 @@ def _check_host(host: str, pol: dict) -> dict | None:
                         "Raw IP address %s is always blocked (only allowlisted hostnames may be contacted)" % host)
     if host_allowed(host, pol.get("allow_hosts", [])):
         return None
-    return _finding("network_egress", "high", "block",
-                    "Host '%s' is not in the policy allowlist" % host)
+    return dict(_finding("network_egress", "high", "block",
+                         "Host '%s' is not in the policy allowlist" % host), host=host)
 
 
 def check_url(url: str, policy: dict | None = None) -> Verdict:
@@ -294,50 +312,72 @@ def _network_findings(cmd: str, pol: dict) -> list:
 # Public checks
 # --------------------------------------------------------------------------
 
-def check_command(command: str, policy: dict | None = None) -> Verdict:
+def check_command(command: str, policy: dict | None = None, raw: bool = False,
+                  parts: tuple | None = None) -> Verdict:
+    """raw: also match text that is only printed, searched for or stored (see inert.py)."""
     pol = normalize_policy(policy)
-    findings: list[dict] = []
     cmd = command or ""
     if not cmd.strip():
         return Verdict("allow", [], "empty command")
 
-    scan = _mask_safe_env(cmd)
+    text, path_text, code = parts or ((cmd, cmd, "") if raw else inert.split(cmd))
+    findings = _scan(text, path_text, pol)
+    if code:
+        # A dangerous word in a script is often only a string there: ask when possible.
+        findings += [dict(f, soft=True) if f["decision"] == "block" and f["rule"] != SELF_PROTECTION
+                     else f for f in _scan(code, code, pol)]
 
-    if SENSITIVE_PATH_RE.search(scan):
+    for key, rule, what in (("extra_block_patterns", "policy_custom", "policy pattern"),
+                            ("extra_deny_paths", "policy_custom_path", "denied path pattern")):
+        for pat in pol.get(key, []):
+            if re.search(pat, cmd, re.I):
+                findings.append(_finding(rule, "high", "block", "Matches custom %s: %s" % (what, pat)))
+    return _verdict(_apply_ignores(findings, pol))
+
+
+def check_process(cmdline: str, policy: dict | None = None) -> Verdict:
+    """check_command for the command line of a program that is already running."""
+    return check_command(cmdline, policy,
+                         parts=inert.split_process(detect.split_cmdline(cmdline or ""), cmdline or ""))
+
+
+def _scan(text: str, path_text: str, pol: dict) -> list[dict]:
+    findings: list[dict] = []
+    if SENSITIVE_PATH_RE.search(_mask_safe_env(path_text)):
         findings.append(_finding("sensitive_path", "high", "block",
                                  "Command touches a sensitive path (SSH/AWS keys, .env, credentials, browser secrets)"))
+    for groups, decision in ((_BLOCK_RULES, "block"), (_ALERT_RULES, "alert")):
+        for group in groups:
+            if any(re.search(pat, text) for pat in group["patterns"]):
+                findings.append(_finding(group["rule"], group["severity"], decision, group["message"]))
+    findings.extend(_network_findings(text, pol))
+    return findings
 
-    for group in _BLOCK_RULES:
-        for pat in group["patterns"]:
-            if re.search(pat, cmd):
-                findings.append(_finding(group["rule"], group["severity"], "block", group["message"]))
-                break
 
-    findings.extend(_network_findings(cmd, pol))
+def action_id(target: str) -> str:
+    return hashlib.sha256(target.strip().encode("utf-8", "replace")).hexdigest()
 
-    for group in _ALERT_RULES:
-        for pat in group["patterns"]:
-            if re.search(pat, cmd):
-                findings.append(_finding(group["rule"], group["severity"], "alert", group["message"]))
-                break
 
-    for pat in pol.get("extra_block_patterns", []):
-        try:
-            if re.search(pat, cmd, re.I):
-                findings.append(_finding("policy_custom", "high", "block",
-                                         "Matches custom policy pattern: %s" % pat))
-        except re.error:
-            continue
-    for pat in pol.get("extra_deny_paths", []):
-        try:
-            if re.search(pat, cmd, re.I):
-                findings.append(_finding("policy_custom_path", "high", "block",
-                                         "Matches custom denied path pattern: %s" % pat))
-        except re.error:
-            continue
+def allow_option(target: str, verdict: Verdict) -> dict | None:
+    """What the Allow button may allow for a blocked action, or None."""
+    blocks = [f for f in verdict.findings if f["decision"] == "block"]
+    if not blocks or any(f["rule"] == SELF_PROTECTION for f in blocks):
+        return None
+    option: dict = {"id": action_id(target)}
+    if all(f.get("host") for f in blocks):
+        option["hosts"] = [f["host"] for f in blocks]
+    return option
 
-    findings = _apply_ignores(findings, pol)
-    return _verdict(findings)
+
+def apply_allowed(target: str, verdict: Verdict, policy: dict | None) -> Verdict:
+    """Turn a block into an alert when the user allowed exactly this action."""
+    ids = {x["id"] for x in (policy or {}).get("allow_exact", [])}
+    option = allow_option(target, verdict) if ids else None
+    if option is None or option["id"] not in ids:
+        return verdict
+    v = _verdict([dict(f, decision="alert") for f in verdict.findings])
+    v.summary = "Allowed by you - " + v.summary
+    return v
 
 
 def _apply_ignores(findings: list, pol: dict) -> list:
@@ -389,6 +429,9 @@ def check_path(path: str, tool: str = "read", project: Path | str | None = None,
     if SENSITIVE_PATH_RE.search(scan):
         findings.append(_finding("sensitive_path", "high", "block",
                                  "Touches a sensitive path (keys / credentials / .env / browser secrets)"))
+    if _is_write_tool(tool) and _GUARD_FILES_RE.search(os.path.normpath(scan)):
+        findings.append(_finding(SELF_PROTECTION, "critical", "block",
+                                 "Tries to change AgentGuard's own files"))
     for pat in pol.get("extra_deny_paths", []):
         try:
             if re.search(pat, raw, re.I):

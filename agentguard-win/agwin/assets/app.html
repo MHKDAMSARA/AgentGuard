@@ -49,6 +49,9 @@
   .ev.blocked .d{color:var(--bad);} .ev.alert .d{color:var(--warn);} .ev.allowed .d{color:var(--accent);}
   .ev .txt{min-width:0;overflow-wrap:anywhere;color:#bcbcbc;}
   .ev .txt b{font-weight:500;color:#dcdcdc;}
+  .ev .act{margin-left:auto;flex:none;align-self:center;padding:2px 10px;font-size:11.5px;}
+  .ev .done{margin-left:auto;flex:none;color:var(--accent);font-size:11px;}
+  #allowedCard{margin-top:12px;display:none;}
   .empty{color:var(--muted);padding:16px 0;font-size:12px;}
   .controls{display:flex;flex-direction:column;gap:6px;margin-top:11px;}
   button{font:inherit;cursor:pointer;border-radius:4px;border:1px solid var(--line);background:transparent;
@@ -107,6 +110,10 @@
         </div>
         <p class="note" id="ctrlNote">The guard runs quietly in the background. Pause to stop detection and enforcement.</p>
       </section>
+      <section class="card" id="allowedCard">
+        <div class="card-head"><h2>Allowed by you</h2></div>
+        <div id="allowed"></div>
+      </section>
     </aside>
   </div>
 
@@ -115,7 +122,7 @@
     <pre id="trustText"></pre>
   </section>
 
-  <footer><span id="footLeft">Local only</span><span>AgentGuard 1.8.0</span></footer>
+  <footer><span id="footLeft">Local only</span><span id="version">AgentGuard</span></footer>
 </div>
 
 <script>
@@ -134,7 +141,53 @@ function timeOf(ts) {
   return s.length >= 19 ? s.slice(11, 19) : s;
 }
 
+function isAllowed(option) {
+  const ids = state.allowed.map(a => a.id);
+  return ids.includes(option.id) || (option.hosts || []).length > 0 && option.hosts.every(h => ids.includes(h));
+}
+
+async function change(name, id) {
+  try {
+    const res = await api(name, id);
+    if (!res.ok) window.alert(res.error || "Could not change the policy.");
+  } catch (e) { window.alert("Could not change the policy."); }
+  await refresh();
+}
+
+function allowControl(ev) {
+  const option = ev.decision === "blocked" && ev.detail && ev.detail.allow;
+  if (!option) return null;
+  if (isAllowed(option)) return el("span", "done", "Allowed");
+  const b = el("button", "act", "Allow");
+  b.type = "button";
+  b.addEventListener("click", () => {
+    const what = option.hosts
+      ? "Allow AI agents to contact this website from now on?\n\n" + option.hosts.join("\n")
+      : "Allow AI agents to do exactly this from now on?\n\n" + (ev.target || "") + "\n\n" + (ev.reason || "");
+    if (window.confirm(what)) change("allow", option.id);
+  });
+  return b;
+}
+
+function renderAllowed() {
+  const box = document.getElementById("allowed");
+  box.innerHTML = "";
+  for (const a of state.allowed) {
+    const row = el("div", "ev");
+    row.appendChild(el("span", "txt", a.text.slice(0, 160)));
+    const b = el("button", "act", "Remove");
+    b.type = "button";
+    b.addEventListener("click", () => change("remove_allowed", a.id));
+    row.appendChild(b);
+    box.appendChild(row);
+  }
+  document.getElementById("allowedCard").style.display = state.allowed.length ? "block" : "none";
+}
+
 function render(r) {
+  state.allowed = r.allowed || [];
+  document.getElementById("version").textContent = "AgentGuard " + (r.version || "");
+  renderAllowed();
   state.data = r.state;
   state.paused = !!r.paused;
   const st = r.state || {};
@@ -187,6 +240,8 @@ function render(r) {
     txt.appendChild(b);
     txt.appendChild(document.createTextNode((ev.target || ev.reason || "").slice(0, 200)));
     row.appendChild(txt);
+    const act = allowControl(ev);
+    if (act) row.appendChild(act);
     box.appendChild(row);
   }
 }

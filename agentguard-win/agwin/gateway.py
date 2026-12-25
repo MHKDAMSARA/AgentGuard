@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import rules
+from . import reviews, rules
 from .events import EventLog
 
 
@@ -39,11 +39,17 @@ def gate_request(payload: dict, log: EventLog, policy: dict, project: Path | str
                  can_ask: bool = False) -> dict:
     """Evaluate + log + return the JSON verdict the caller (plugin/hook) uses."""
     tool, target, verdict = evaluate(payload, policy, project)
+    checked, verdict = verdict, rules.apply_allowed(target, verdict, policy)
+    by_user = checked is not verdict
     allowed = verdict.decision != "block"
     # Often legitimate in everyday work, so the user decides instead of a flat no.
     soft = {"write_outside_project"} | ({"network_egress"} if tool == "webfetch" else set())
     ask = can_ask and not allowed and all(
-        f["rule"] in soft for f in verdict.findings if f["decision"] == "block")
+        f["rule"] in soft or f.get("soft") for f in verdict.findings if f["decision"] == "block")
+    if tool == "bash" and (allowed or ask) and (
+            by_user or rules.check_command(target, policy, raw=True).decision == "block"):
+        reviews.add(target, by_user)
+    option = None if allowed or ask else rules.allow_option(target, verdict)
     log.emit(
         "command",
         target=target,
@@ -52,6 +58,7 @@ def gate_request(payload: dict, log: EventLog, policy: dict, project: Path | str
         tool=tool,
         rules=[f["rule"] for f in verdict.findings],
         source="gate",
+        **({"allow": option} if option else {}),
     )
     return {
         "decision": "ask" if ask else "allow" if allowed else "block",
