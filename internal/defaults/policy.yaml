@@ -1,0 +1,46 @@
+# AgentGuard starter allowlist for Claude Code.
+#
+# Source: https://code.claude.com/docs/en/network-config
+# Checked: 2026-12-22. Re-check this page when Claude Code or your login method
+# changes. This is the complete host table published on that date.
+#
+# Per-host rule: every host here is a possible destination for data. This list
+# is for Claude Code itself, not for arbitrary package downloads or browsing.
+# Remove optional hosts you do not use; denied requests appear in agentguard log.
+#
+# Wildcards are explicit: "*.example.com" means any subdomain depth, not the
+# apex; "*-review.example.com" is a single-label wildcard.
+allow_hosts:
+  # Model API, authentication, console, SSO
+  - api.anthropic.com
+  - claude.ai
+  - claude.com
+  - platform.claude.com
+  - sso.claude.com
+  # Browser-based sign-in checks documented for hCaptcha / Cloudflare
+  - hcaptcha.com
+  - "*.hcaptcha.com"
+  - challenges.cloudflare.com
+  # Claude.ai MCP connectors, installer/updater, plugin metadata/registry
+  - mcp-proxy.anthropic.com
+  - downloads.claude.ai
+  - storage.googleapis.com
+  - registry.npmjs.org
+  # Claude in Chrome bridge, Artifacts content, plugin marketplaces
+  - bridge.claudeusercontent.com
+  - "*.frame.claudeusercontent.com"
+  - github.com
+  - api.github.com
+  - raw.githubusercontent.com
+  # Optional Gerrit lookup for googlesource.com checkouts named in the docs
+  - "*-review.googlesource.com"
+  # Optional telemetry, documentation, and Homebrew update check named in docs
+  - http-intake.logs.us5.datadoghq.com
+  - browser-intake-us5.datadoghq.com
+  - code.claude.com
+  - formulae.brew.sh
+
+# Optional static DNS overrides. Uncomment to use a fixed address instead of
+# system DNS. The address must still be a public, non-special IP or the proxy
+# will deny it. It never grants permission by itself.
+resolve: {}

@@ -1,0 +1,12 @@
+/bin/
+/.testcache/
+*.test
+coverage.out
+__pycache__/
+*.pyc
+# build output and local session data
+/agentguard-win/dist/
+/agentguard-win/.pybuild/
+/agentguard-win/.demo-state/
+/agentguard-win/.tmp-tests/
+/agentguard-win/demo/work/

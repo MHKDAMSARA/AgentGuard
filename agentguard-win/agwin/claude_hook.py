@@ -1,0 +1,208 @@
+"""Claude Code PreToolUse hook: ask the local gate before a tool call runs.
+
+`ag run` / `ag isolate run` pass Claude Code a settings file that starts this script
+for every command, file and web tool. Exit code 2 stops the tool call and shows Claude
+the reason. If the gate cannot be reached the call is stopped too.
+
+`ag install` adds the same hook to ~/.claude/settings.json ("device" mode), so Claude
+Code is covered wherever it is started, including VS Code. It then asks the background
+guard, and lets Claude work normally when that guard is not running.
+
+The script is started directly (not through the package) to keep each call fast.
+"""
+import json
+import os
+import sys
+
+MARK = "claude_hook.py"
+TOOLS = "Bash|PowerShell|Monitor|Read|Write|Edit|MultiEdit|NotebookEdit|Glob|Grep|WebFetch"
+
+
+def _inside(path, folder):
+    try:
+        return os.path.normcase(os.path.commonpath([path, folder])) == os.path.normcase(folder)
+    except ValueError:
+        return False
+
+
+def to_payload(event):
+    """Gate request for a hook event, or None when there is nothing to check."""
+    tool = str(event.get("tool_name") or "")
+    args = event.get("tool_input") or {}
+    cwd = str(event.get("cwd") or os.getcwd())
+    if args.get("command"):
+        return {"tool": "bash", "command": str(args["command"])}
+    if args.get("url"):
+        return {"tool": "webfetch", "url": str(args["url"])}
+    path = args.get("file_path") or args.get("notebook_path") or args.get("path") or ""
+    if tool in ("Glob", "Grep"):
+        # the pattern can name the secret file, e.g. Glob **/.env
+        path = os.path.join(str(path), str(args.get("pattern" if tool == "Glob" else "glob") or ""))
+    if not path:
+        return None
+    path = os.path.abspath(os.path.join(cwd, str(path)))
+    # Claude's own notes and temp files are outside the project but belong to its account.
+    # Not all of .claude: settings and hooks stay protected.
+    import tempfile
+    claude = os.path.join(os.path.expanduser("~"), ".claude")
+    own = [tempfile.gettempdir(), os.path.join(claude, "projects"), os.path.join(claude, "plans")]
+    return {"tool": tool.lower(), "path": path,
+            "own_area": any(_inside(path, os.path.abspath(o)) for o in own)}
+
+
+def device_gate(home):
+    """Gate address of the running background guard, or None."""
+    def load(*parts):
+        try:
+            with open(os.path.join(home, *parts), encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return {}
+    for sid, item in (load("active.json").get("sessions") or {}).items():
+        url = str(item.get("url") or "")
+        if url and load("sessions", sid, "session.json").get("mode") == "guard":
+            return url.split("/?")[0]
+    return None
+
+
+def ask_gate(url, payload):
+    import http.client  # no urllib: a proxy variable must not redirect this
+    host, _, port = url.split("://", 1)[1].rstrip("/").partition(":")
+    conn = http.client.HTTPConnection(host, int(port), timeout=10)
+    try:
+        conn.request("POST", "/api/gate", json.dumps(payload), {"content-type": "application/json"})
+        res = conn.getresponse()
+        body = json.loads(res.read().decode("utf-8"))
+        if res.status != 200 or body.get("decision") not in ("allow", "block", "ask"):
+            raise ValueError(body.get("error") or "HTTP %d" % res.status)
+        return body
+    finally:
+        conn.close()
+
+
+def _ask_user(reason):
+    out = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
+                                  "permissionDecisionReason": reason}}
+    sys.stdout.buffer.write(json.dumps(out).encode("utf-8"))
+    return 0
+
+
+def main(argv):
+    device = argv[0] == "--device"
+    try:
+        event = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+        payload = to_payload(event)
+        if payload is None:
+            return 0
+        url = device_gate(argv[1]) if device else argv[0]
+        if url is None:
+            return 0  # background guard not running
+        if device:
+            payload["project"] = os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd")
+        try:
+            verdict = ask_gate(url, payload)
+        except OSError:
+            if device:
+                return 0  # guard has just stopped
+            raise
+        if verdict["decision"] == "allow":
+            return 0
+        if verdict["decision"] == "ask":
+            return _ask_user("AgentGuard: %s" % verdict.get("summary", "please confirm"))
+        reason = "AgentGuard blocked this action: %s" % verdict.get("summary", "policy")
+    except Exception as exc:
+        if device:
+            return _ask_user("AgentGuard could not check this action: %s" % exc)
+        reason = "AgentGuard could not check this action, so it was stopped: %s" % exc
+    sys.stderr.buffer.write((reason + "\n").encode("utf-8"))
+    return 2
+
+
+def is_claude(command):
+    name = os.path.basename(command[0]).lower() if command else ""
+    return name in ("claude", "claude.exe", "claude.cmd")
+
+
+def settings(program, gate_url):
+    """Claude Code settings; program is the argv prefix that starts this hook."""
+    return {
+        "disableAllHooks": False,  # a project file must not switch the hook off
+        "hooks": {"PreToolUse": [{"matcher": TOOLS, "hooks": [{
+            "type": "command", "command": program[0], "args": program[1:] + [gate_url],
+            "timeout": 20, "onFailure": "block"}]}]},
+    }
+
+
+def _user_settings_file():
+    base = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+    return os.path.join(base, "settings.json")
+
+
+def _is_ours(hook):
+    words = [str(hook.get("command", ""))] + [str(a) for a in hook.get("args") or []]
+    return "--device" in words and any(w.endswith(MARK) or w == "claude-hook" for w in words)
+
+
+def set_device_hook(program, home):
+    """Add (or with program=None remove) the hook in the user's Claude Code settings.
+
+    Every other setting is kept. Returns the file, or None when nothing had to change.
+    """
+    path = _user_settings_file()
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            text = f.read()
+        data = json.loads(text) if text.strip() else {}
+    except FileNotFoundError:
+        text, data = None, {}
+    if not isinstance(data, dict) or not isinstance(data.get("hooks", {}), dict):
+        raise ValueError("%s has an unexpected format; it was not changed" % path)
+    before = json.dumps(data)
+    groups = []
+    for group in data.get("hooks", {}).get("PreToolUse", []):
+        left = [h for h in group.get("hooks", []) if not _is_ours(h)]
+        if left or not group.get("hooks"):
+            groups.append(dict(group, hooks=left))
+    if program:
+        # No onFailure here: a removed or broken AgentGuard must not lock you out of Claude.
+        groups.append({"matcher": TOOLS, "hooks": [{
+            "type": "command", "command": program[0],
+            "args": program[1:] + ["--device", str(home)], "timeout": 20}]})
+    hooks = dict(data.get("hooks", {}), PreToolUse=groups)
+    if not groups:
+        del hooks["PreToolUse"]
+    data["hooks"] = hooks
+    if not hooks:
+        del data["hooks"]
+    if json.dumps(data) == before:
+        return None
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    if text is not None and program:
+        with open(path + ".agentguard-backup", "w", encoding="utf-8") as f:
+            f.write(text)
+    with open(path + ".agentguard-tmp", "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+    os.replace(path + ".agentguard-tmp", path)
+    return path
+
+
+def program():
+    """argv prefix that starts this hook from the running installation."""
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "claude-hook"]
+    exe = sys.executable
+    if os.path.basename(exe).lower() == "pythonw.exe":
+        exe = os.path.join(os.path.dirname(exe), "python.exe")  # the hook needs stdin/stderr
+    return [exe, "-E", "-s", os.path.abspath(__file__)]
+
+
+def hook_command(command, settings_file):
+    """Add the settings file to a claude command line."""
+    clash = [a for a in command[1:] if a.split("=")[0] in ("--settings", "--bare", "--safe-mode")]
+    if clash:
+        raise ValueError("%s switches off the AgentGuard hook; remove it from the claude command" % clash[0])
+    return [command[0], "--settings", str(settings_file)] + list(command[1:])
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

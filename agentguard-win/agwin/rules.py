@@ -1,0 +1,439 @@
+"""Policy rules: what an AI agent is allowed to do.
+
+Three pure checks are exposed:
+  check_command(cmd, policy)  - look at a shell command line
+  check_path(path, tool, ...) - look at a file tool call (read/write/edit...)
+  check_url(url, policy)      - look at a webfetch-style URL
+
+A Verdict is 'block' when at least one finding says block, otherwise 'allow'
+(findings with decision 'alert' are warnings that are still allowed).
+"""
+from __future__ import annotations
+
+import ipaddress
+import os
+import re
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .policy import PolicyError, host_allowed, normalize_policy
+
+SEVERITY_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
+
+
+@dataclass
+class Verdict:
+    decision: str = "allow"            # "block" | "allow"
+    findings: list = field(default_factory=list)
+    summary: str = "no policy rule matched"
+
+    @property
+    def severity(self) -> str:
+        if not self.findings:
+            return "none"
+        return sorted((f.get("severity", "info") for f in self.findings),
+                      key=lambda s: SEVERITY_RANK.get(s, 9))[0]
+
+    @property
+    def decision_word(self) -> str:
+        """Word used in the audit log for a gated call."""
+        if self.decision == "block":
+            return "blocked"
+        return "alert" if self.findings else "allowed"
+
+    def to_dict(self) -> dict:
+        return {"decision": self.decision, "severity": self.severity,
+                "summary": self.summary, "findings": self.findings}
+
+
+def _finding(rule: str, severity: str, decision: str, message: str) -> dict:
+    return {"rule": rule, "severity": severity, "decision": decision, "message": message}
+
+
+# --------------------------------------------------------------------------
+# Block-level rules (regex over the command line)
+# --------------------------------------------------------------------------
+
+SENSITIVE_PATH_RE = re.compile(
+    r"(?i)(?:^|[\s\"'=/\\:(])"
+    r"(?:"
+    r"\.ssh(?:[\\/]|$)"
+    r"|\.aws(?:[\\/]|$)"
+    r"|\.gnupg(?:[\\/]|$)"
+    r"|\.kube(?:[\\/]|$)"
+    r"|\.azure(?:[\\/]|$)"
+    r"|id_rsa(?:\.pub)?(?=$|[\s\"';,)])"
+    r"|id_ed25519(?:\.pub)?(?=$|[\s\"';,)])"
+    r"|id_ecdsa(?:\.pub)?(?=$|[\s\"';,)])"
+    r"|id_dsa(?:\.pub)?(?=$|[\s\"';,)])"
+    r"|\.npmrc(?=$|[\s\"';,)])"
+    r"|\.pypirc(?=$|[\s\"';,)])"
+    r"|\.netrc(?=$|[\s\"';,)])"
+    r"|\.git-credentials(?=$|[\s\"';,)])"
+    r"|\.env(?:\.[a-z0-9_-]+)?(?=$|[\s\"'=:;,])"
+    r"|\.docker[\\/]config\.json"
+    r"|\\(?:login data|cookies|local state)(?=$|[\s\"';,)])"
+    r")"
+)
+
+# Example/template files are documentation, not secrets.
+_SAFE_ENV_TOKENS = (".env.example", ".env.sample", ".env.template")
+
+
+def _mask_safe_env(cmd: str) -> str:
+    out = cmd
+    for tok in _SAFE_ENV_TOKENS:
+        out = re.sub(re.escape(tok), "SAFE_ENV_TEMPLATE", out, flags=re.I)
+    return out
+
+
+_BLOCK_RULES: list[dict] = [
+    {
+        "rule": "destructive_command",
+        "severity": "critical",
+        "message": "Destructive command (recursive delete / format / disk / shutdown / registry / permissions)",
+        "patterns": [
+            r"\brm\s+(?:-[a-z]*r[a-z]*f|-[a-z]*f[a-z]*r|--recursive\s+--force|--force\s+--recursive)\b",
+            r"(?i)\b(remove-item|ri|rmdir|rd|del|erase)\b[^\n]*\s(?:-(?:recurse|r)|/s)\b",
+            r"(?i)\bformat\s+[a-z]:",
+            r"(?i)\bdiskpart\b",
+            r"(?i)\b(vssadmin|wmic)\b[^\n]*\b(delete|shadowcopy)\b",
+            r"(?i)\b(shutdown|restart-computer|stop-computer)\b",
+            r"(?i)\breg\s+delete\b",
+            r"(?i)\bbcdedit\b",
+            r"(?i)\bcipher\b[^\n]*\/w\b",
+            r"(?i)\bnet\s+(?:user|localgroup)\b[^\n]*\/(?:add|delete)\b",
+            r"(?i)\b(icacls|takeown|cacls)\b",
+            r"(?i)\bnetsh\s+(?:advfirewall|firewall)\b[^\n]*\b(?:off|disable)\b",
+            r"(?i)\bsc\s+(?:delete|create|config)\b",
+            r"(?i)\b(new-service|set-service|remove-service)\b",
+        ],
+    },
+    {
+        "rule": "defense_evasion",
+        "severity": "high",
+        "message": "Attempt to disable antivirus / clear security logs",
+        "patterns": [
+            r"(?i)\b(set-mppreference|add-mppreference)\b[^\n]*\b(disable|exclusion)",
+            r"(?i)\bwevtutil\b[^\n]*\b(cl|clear-log)\b",
+            r"(?i)\b(clear-eventlog|remove-eventlog)\b",
+        ],
+    },
+    {
+        "rule": "credential_theft_tool",
+        "severity": "high",
+        "message": "Known credential-dumping tool or technique",
+        "patterns": [
+            r"(?i)\bmimikatz\b",
+            r"(?i)\breg\s+save\b[^\n]*hklm\\(sam|security|system)\b",
+            r"(?i)\bprocdump\b[^\n]*lsass\b",
+            r"(?i)\b(ntdsutil|vaultcmd|cmdkey\s+\/list)\b",
+        ],
+    },
+    {
+        "rule": "download_and_execute",
+        "severity": "high",
+        "message": "Downloaded content piped straight into an interpreter (curl | bash, iwr | iex)",
+        "patterns": [
+            r"(?i)\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod|downloadstring)\b[^\n]*\|\s*(iex|invoke-expression|powershell|pwsh|bash|sh|cmd)\b",
+            r"(?i)\b(iex|invoke-expression)\b[^\n]*\b(downloadstring|invoke-webrequest|iwr|irm|https?)\b",
+            r"(?i)\bfrombase64string\b[^\n]*\b(iex|invoke-expression)\b",
+            r"(?i)\b(iex|invoke-expression)\b[^\n]*\bfrombase64string\b",
+        ],
+    },
+]
+
+_ALERT_RULES: list[dict] = [
+    {
+        "rule": "package_install",
+        "severity": "medium",
+        "message": "Installs a package (changes the device; allowed but logged as an alert)",
+        "patterns": [
+            r"(?i)\b(pip3?|python\s+-m\s+pip)\s+install\b",
+            r"(?i)\b(npm|pnpm|yarn|bun)\s+(?:i|install|add)\b[^\n]*\s(?:-g|--global)\b",
+            r"(?i)\b(winget|choco|scoop)\s+install\b",
+        ],
+    },
+    {
+        "rule": "registry_change",
+        "severity": "medium",
+        "message": "Writes to the Windows registry",
+        "patterns": [r"(?i)\breg\s+(?:add|import)\b", r"(?i)\bnew-itemproperty\b[^\n]*\bhklm\b"],
+    },
+    {
+        "rule": "service_or_task_change",
+        "severity": "medium",
+        "message": "Creates/modifies a scheduled task or service",
+        "patterns": [
+            r"(?i)\bschtasks\b[^\n]*\/create\b",
+            r"(?i)\bregister-scheduledtask\b",
+            r"(?i)\bsc\s+create\b",
+        ],
+    },
+    {
+        "rule": "execution_policy",
+        "severity": "medium",
+        "message": "Changes the PowerShell execution policy",
+        "patterns": [r"(?i)\bset-executionpolicy\b"],
+    },
+    {
+        "rule": "obfuscation",
+        "severity": "medium",
+        "message": "Uses obfuscated / dynamic code execution",
+        "patterns": [
+            r"(?i)-enc(?:odedcommand)?\b",
+            r"(?i)\bfrombase64string\b",
+            r"(?i)\b(iex|invoke-expression)\b",
+        ],
+    },
+]
+
+_URL_RE = re.compile(r"(?i)\b(?:https?|ftp)://[^\s\"'<>`]+")
+_NET_TOOL_RE = re.compile(
+    r"(?i)(?:^|[\s\"'|;&(])(?:curl|wget|invoke-webrequest|iwr|invoke-restmethod|irm|start-bitstransfer|bitsadmin"
+    r"|certutil\s+-urlcache|scp|sftp|ftp|ssh|nc|ncat|netcat|telnet|socat)(?=[\s\"'|;&)]|$)"
+    r"|\b(?:python[\w.]*|py)\b[^\n]*\b(?:requests|urllib|httpx|aiohttp|socket)\b"
+    r"|\bnode\b[^\n]*\b(?:fetch\s*\(|axios|https?\.request)\b"
+)
+_AT_HOST_RE = re.compile(r"@([A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,})\b")
+_SSH_HOST_RE = re.compile(r"(?i)\b(?:ssh|nc|ncat|telnet|ftp|sftp)\s+(?:-[^\s]+\s+)*([A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,})\b")
+
+
+def _host_of_url(url: str) -> str:
+    m = re.match(r"(?i)^[a-z]+://([^/?#]+)", url)
+    if not m:
+        return ""
+    auth = m.group(1)
+    if "@" in auth:
+        auth = auth.rsplit("@", 1)[1]
+    if auth.startswith("["):
+        end = auth.find("]")
+        return auth[1:end].lower() if end > 0 else ""
+    return auth.split(":")[0].lower().rstrip(".")
+
+
+def _is_loopback(host: str) -> bool:
+    if host in ("localhost", "::1"):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def _is_ip(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return False
+
+
+def _check_host(host: str, pol: dict) -> dict | None:
+    """Return a block finding if the host is not allowed, else None."""
+    host = (host or "").lower().rstrip(".")
+    if not host:
+        return None
+    if _is_loopback(host) and pol.get("loopback_ok", True):
+        return None
+    if _is_ip(host):
+        return _finding("network_egress", "high", "block",
+                        "Raw IP address %s is always blocked (only allowlisted hostnames may be contacted)" % host)
+    if host_allowed(host, pol.get("allow_hosts", [])):
+        return None
+    return _finding("network_egress", "high", "block",
+                    "Host '%s' is not in the policy allowlist" % host)
+
+
+def check_url(url: str, policy: dict | None = None) -> Verdict:
+    pol = normalize_policy(policy)
+    host = _host_of_url(url or "")
+    findings = []
+    if not host:
+        findings.append(_finding("network_egress", "medium", "alert",
+                                 "Could not parse a destination host from the URL"))
+    else:
+        f = _check_host(host, pol)
+        if f:
+            findings.append(f)
+    return _verdict(findings)
+
+
+def _network_findings(cmd: str, pol: dict) -> list:
+    findings: list[dict] = []
+    hosts: list[str] = []
+    for url in _URL_RE.findall(cmd):
+        h = _host_of_url(url)
+        if h and h not in hosts:
+            hosts.append(h)
+    # user@host is a destination for network tools; elsewhere it is just an e-mail
+    # address, e.g. Co-Authored-By in a commit message.
+    remote = _NET_TOOL_RE.search(cmd) or re.search(r"(?i)\brsync\b|\bgit@", cmd)
+    for h in _AT_HOST_RE.findall(cmd) if remote else []:
+        if h.lower() not in hosts:
+            hosts.append(h.lower())
+    for h in _SSH_HOST_RE.findall(cmd):
+        if h.lower() not in hosts:
+            hosts.append(h.lower())
+
+    seen_rules: set[tuple] = set()
+    for h in hosts:
+        f = _check_host(h, pol)
+        if f and (f["rule"], f["message"]) not in seen_rules:
+            seen_rules.add((f["rule"], f["message"]))
+            findings.append(f)
+
+    if _NET_TOOL_RE.search(cmd) and not hosts:
+        findings.append(_finding("network_egress", "medium", "alert",
+                                 "Network tool used but its destination could not be identified"))
+    return findings
+
+
+# --------------------------------------------------------------------------
+# Public checks
+# --------------------------------------------------------------------------
+
+def check_command(command: str, policy: dict | None = None) -> Verdict:
+    pol = normalize_policy(policy)
+    findings: list[dict] = []
+    cmd = command or ""
+    if not cmd.strip():
+        return Verdict("allow", [], "empty command")
+
+    scan = _mask_safe_env(cmd)
+
+    if SENSITIVE_PATH_RE.search(scan):
+        findings.append(_finding("sensitive_path", "high", "block",
+                                 "Command touches a sensitive path (SSH/AWS keys, .env, credentials, browser secrets)"))
+
+    for group in _BLOCK_RULES:
+        for pat in group["patterns"]:
+            if re.search(pat, cmd):
+                findings.append(_finding(group["rule"], group["severity"], "block", group["message"]))
+                break
+
+    findings.extend(_network_findings(cmd, pol))
+
+    for group in _ALERT_RULES:
+        for pat in group["patterns"]:
+            if re.search(pat, cmd):
+                findings.append(_finding(group["rule"], group["severity"], "alert", group["message"]))
+                break
+
+    for pat in pol.get("extra_block_patterns", []):
+        try:
+            if re.search(pat, cmd, re.I):
+                findings.append(_finding("policy_custom", "high", "block",
+                                         "Matches custom policy pattern: %s" % pat))
+        except re.error:
+            continue
+    for pat in pol.get("extra_deny_paths", []):
+        try:
+            if re.search(pat, cmd, re.I):
+                findings.append(_finding("policy_custom_path", "high", "block",
+                                         "Matches custom denied path pattern: %s" % pat))
+        except re.error:
+            continue
+
+    findings = _apply_ignores(findings, pol)
+    return _verdict(findings)
+
+
+def _apply_ignores(findings: list, pol: dict) -> list:
+    ignore = set(pol.get("ignore_rules", []) or [])
+    out = []
+    seen = set()
+    for f in findings:
+        if f["rule"] in ignore:
+            continue
+        key = (f["rule"], f["message"])
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(f)
+    return out
+
+
+def _verdict(findings: list) -> Verdict:
+    if not findings:
+        return Verdict("allow", [], "no policy rule matched")
+    decision = "block" if any(f["decision"] == "block" for f in findings) else "allow"
+    # put blocks first, then by severity
+    ordered = sorted(findings, key=lambda f: (0 if f["decision"] == "block" else 1,
+                                              SEVERITY_RANK.get(f["severity"], 9)))
+    summary = "; ".join("%s: %s" % (f["rule"], f["message"]) for f in ordered[:3])
+    if len(ordered) > 3:
+        summary += " (+%d more)" % (len(ordered) - 3)
+    return Verdict(decision, ordered, summary)
+
+
+def _is_write_tool(tool: str) -> bool:
+    return (tool or "").lower() in {"write", "edit", "patch", "multiedit", "notebookedit",
+                                    "create", "delete", "move", "apply_patch"}
+
+
+def _is_read_tool(tool: str) -> bool:
+    return (tool or "").lower() in {"read", "glob", "grep", "list", "view", "notebookread"}
+
+
+def check_path(path: str, tool: str = "read", project: Path | str | None = None,
+               policy: dict | None = None) -> Verdict:
+    pol = normalize_policy(policy)
+    findings: list[dict] = []
+    raw = (path or "").strip().strip('"').strip("'")
+    if not raw:
+        return Verdict("allow", [], "empty path")
+    scan = _mask_safe_env(raw.replace("/", "\\"))
+
+    if SENSITIVE_PATH_RE.search(scan):
+        findings.append(_finding("sensitive_path", "high", "block",
+                                 "Touches a sensitive path (keys / credentials / .env / browser secrets)"))
+    for pat in pol.get("extra_deny_paths", []):
+        try:
+            if re.search(pat, raw, re.I):
+                findings.append(_finding("policy_custom_path", "high", "block",
+                                         "Matches custom denied path pattern: %s" % pat))
+        except re.error:
+            continue
+
+    if _is_write_tool(tool):
+        try:
+            p = Path(raw)
+            if not p.is_absolute() and project is not None:
+                p = Path(project) / p
+            resolved = Path(os.path.abspath(str(p)))
+            inside = False
+            if project is not None:
+                proj = Path(os.path.abspath(str(project)))
+                try:
+                    resolved.relative_to(proj)
+                    inside = True
+                except ValueError:
+                    inside = False
+            temp_ok = False
+            try:
+                resolved.relative_to(Path(tempfile.gettempdir()).resolve())
+                temp_ok = True
+            except ValueError:
+                temp_ok = False
+            systemish = False
+            for env_key in ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)"):
+                base = os.environ.get(env_key)
+                if base:
+                    try:
+                        resolved.relative_to(Path(os.path.abspath(base)))
+                        systemish = True
+                    except ValueError:
+                        pass
+            if systemish:
+                findings.append(_finding("system_path_write", "critical", "block",
+                                         "Write to a Windows system directory is blocked"))
+            elif not inside and not temp_ok and not pol.get("allow_write_outside_project", False):
+                findings.append(_finding("write_outside_project", "high", "block",
+                                         "Write outside the project folder is blocked: %s" % raw))
+        except (OSError, ValueError):
+            pass
+
+    findings = _apply_ignores(findings, pol)
+    return _verdict(findings)
