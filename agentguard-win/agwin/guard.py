@@ -11,11 +11,13 @@ kill enforcement is still the best-effort polling race, not a kernel boundary.
 """
 from __future__ import annotations
 
+import faulthandler
 import os
 import subprocess
 import sys
 import threading
 import time
+import traceback
 from pathlib import Path
 
 from . import detect, settings, state, procs
@@ -125,6 +127,11 @@ def guard_session(home=None, port: int = DEFAULT_PORT, dashboard: bool = True,
     except PolicyError as exc:
         raise ValueError("policy error: %s" % exc)
 
+    if quiet:  # no console: keep a trace of a hard crash
+        try:
+            faulthandler.enable(open(home / "guard-crash.log", "a", encoding="utf-8"))
+        except (OSError, RuntimeError):
+            pass
     names = target_names(include_editors, extra_names)
     sid = state.new_session_id()
     sdir = state.session_dir(home, sid)
@@ -261,6 +268,10 @@ def guard_session(home=None, port: int = DEFAULT_PORT, dashboard: bool = True,
                     if not quiet:
                         print("  [guard] AI agent exited: %s (pid %d)" % (nm, pid))
             time.sleep(max(0.05, float(interval)))
+    except Exception:
+        with open(home / "guard-error.log", "a", encoding="utf-8") as f:
+            f.write("%s\n%s\n" % (iso_now(), traceback.format_exc()))
+        raise
     except KeyboardInterrupt:
         log.emit("system", target="guard", decision="info", reason="Guard stopped by user")
 
@@ -339,9 +350,14 @@ def start_guard_detached(args: list[str] | None = None) -> int:
     if args is None:
         args = build_guard_command()[1]
     flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-    p = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, creationflags=flags, close_fds=True)
-    return p.pid
+    for extra in (getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0), 0):  # outlive whoever starts us
+        try:
+            return subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, creationflags=flags | extra, close_fds=True).pid
+        except PermissionError:
+            if not extra:
+                raise
+    raise OSError("could not start the guard")
 
 
 def stop_running_guard() -> int | None:

@@ -224,7 +224,7 @@ def answer(agent, decision, reason):
 
 def decide(agent, event, home):
     calls = requests(agent, event)
-    url = claude_hook.device_gate(home) if calls else None
+    url = claude_hook.running_gate(home) if calls else None
     if url is None:
         return "allow", ""  # nothing to check, or the background guard is not running
     ask = can_ask(agent, event)

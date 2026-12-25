@@ -54,8 +54,8 @@ always do, in VS Code, a terminal or another app; no sandbox or extra window is 
 
 - **Claude Code** (terminal and VS Code): a hook in `~/.claude/settings.json` checks every
   command, file and web call **before** it runs. Dangerous ones are blocked. Writing outside
-  the project or opening an unknown website asks you first. If the guard is not running, the
-  hook lets Claude work normally.
+  the project or opening an unknown website asks you first. If the guard has died, the hook
+  starts it again; if that fails, it lets Claude work normally.
 - **Copilot, Codex, Antigravity, Gemini CLI, Cursor, Qwen Code, Factory Droid, Devin/Windsurf,
   Kiro, opencode**: the same check, see [Hooks for other agents](#hooks-for-other-agents).
 - **Other agents** (Aider, Goose, Amp, Crush, Cline, ...): there is no hook. The guard watches their processes and

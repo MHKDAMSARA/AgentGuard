@@ -23,6 +23,7 @@
   .status{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:12px;}
   .dot{width:7px;height:7px;border-radius:50%;background:#666;}
   .dot.on{background:var(--accent);}
+  .dot.off{background:var(--bad);}
   .dot.paused{background:var(--warn);}
   .hero{margin-bottom:14px;}
   .hero h1{margin:0 0 4px;font-size:18px;font-weight:600;letter-spacing:-.01em;}
@@ -280,6 +281,7 @@ function render(r) {
   renderAllowed();
   state.data = r.state;
   state.paused = !!r.paused;
+  state.stopped = !r.guard && !(r.state && r.state.active);
   const st = r.state || {};
   const c = st.counts || {};
   document.getElementById("s-blocked").textContent = c.blocked || 0;
@@ -297,6 +299,10 @@ function render(r) {
     dot.classList.add("paused"); statusText.textContent = "Paused";
     headline.textContent = "Monitoring paused";
     subline.textContent = "Resume to continue watching for AI agent activity.";
+  } else if (!r.guard && !st.active) {
+    dot.classList.add("off"); statusText.textContent = "Not running";
+    headline.textContent = "AgentGuard is not running";
+    subline.textContent = "AI agents are not being checked. Press Start to protect this PC again.";
   } else if (!st.session) {
     statusText.textContent = "Idle";
     headline.textContent = "No session";
@@ -310,7 +316,7 @@ function render(r) {
     headline.textContent = "Session finished";
     subline.textContent = "Last session " + st.session.id + " \u00b7 " + (st.session.project || "device");
   }
-  document.getElementById("toggleBtn").textContent = state.paused ? "Resume" : "Pause";
+  document.getElementById("toggleBtn").textContent = state.paused ? "Resume" : state.stopped ? "Start" : "Pause";
   document.getElementById("footLeft").textContent =
     "Local only \u00b7 heuristic detection \u00b7 " + (st.active ? "watching" : "idle");
 
@@ -358,7 +364,7 @@ function wire() {
   });
   document.getElementById("refreshBtn").addEventListener("click", refresh);
   document.getElementById("toggleBtn").addEventListener("click", async () => {
-    try { await api(state.paused ? "resume" : "pause"); await refresh(); } catch (e) {}
+    try { await api(state.stopped ? "start" : state.paused ? "resume" : "pause"); await refresh(); } catch (e) {}
   });
   document.getElementById("scanBtn").addEventListener("click", async () => {
     const btn = document.getElementById("scanBtn");

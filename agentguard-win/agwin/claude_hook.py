@@ -51,6 +51,60 @@ def to_payload(event):
             "own_area": any(_inside(path, os.path.abspath(o)) for o in own)}
 
 
+def revive_guard(home):
+    """The installed guard is not running although it should: start it. Returns its address or None."""
+    import subprocess
+    import time
+    app = os.path.join(os.path.dirname(sys.executable), "AgentGuard.exe")
+    default = os.path.join(os.path.expanduser("~"), ".agentguard-win")
+    if not getattr(sys, "frozen", False) or os.environ.get("AG_HOME") or not os.path.exists(app) \
+            or os.path.normcase(os.path.abspath(home)) != os.path.normcase(default):
+        return None
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run") as k:
+            line = str(winreg.QueryValueEx(k, "AgentGuard-W")[0])
+        if app.lower() not in line.lower():
+            return None
+        stamp = os.path.join(home, "restart.stamp")
+        if os.path.exists(stamp) and time.time() - os.path.getmtime(stamp) > 30:
+            os.remove(stamp)
+        os.close(os.open(stamp, os.O_CREAT | os.O_EXCL))  # one of several hooks starts it
+        args = [app, "guard", "--quiet", "--include-editors", "--notify"]
+        # DETACHED_PROCESS | NEW_PROCESS_GROUP | BREAKAWAY_FROM_JOB: it must outlive the agent
+        for flags in (0x8 | 0x200 | 0x1000000, 0x8 | 0x200):
+            try:
+                subprocess.Popen(args, creationflags=flags, close_fds=True, stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=home)
+                break
+            except PermissionError:
+                continue
+    except OSError:
+        pass  # not installed for this user, or another hook is starting it right now
+    for _ in range(50):
+        time.sleep(0.1)
+        url = device_gate(home)
+        if url and _answers(url):
+            return url
+    return None
+
+
+def _answers(url):
+    import socket
+    host, _, port = url.split("://", 1)[1].rstrip("/").partition(":")
+    try:
+        socket.create_connection((host, int(port)), timeout=2).close()
+        return True
+    except OSError:
+        return False
+
+
+def running_gate(home):
+    """Address of the background guard; it is started again when it has died."""
+    url = device_gate(home)
+    return url if url and _answers(url) else revive_guard(home)
+
+
 def _mcp_calls(event):
     try:
         from . import hooks
@@ -67,7 +121,8 @@ def device_gate(home):
                 return json.load(f)
         except (OSError, ValueError):
             return {}
-    for sid, item in (load("active.json").get("sessions") or {}).items():
+    # newest first: a guard that died leaves its entry behind
+    for sid, item in reversed(list((load("active.json").get("sessions") or {}).items())):
         url = str(item.get("url") or "")
         if url and load("sessions", sid, "session.json").get("mode") == "guard":
             return url.split("/?")[0]
@@ -106,7 +161,7 @@ def main(argv):
             calls = _mcp_calls(event)
         if not calls or calls[0] is None:
             return 0
-        url = device_gate(argv[1]) if device else argv[0]
+        url = running_gate(argv[1]) if device else argv[0]
         if url is None:
             return 0  # background guard not running
         verdict = None

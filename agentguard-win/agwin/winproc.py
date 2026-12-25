@@ -67,12 +67,47 @@ if IS_WINDOWS:
     _ntdll.NtQueryInformationProcess.argtypes = [wt.HANDLE, wt.ULONG, ctypes.c_void_p,
                                                  wt.ULONG, ctypes.POINTER(wt.ULONG)]
     _ntdll.NtQueryInformationProcess.restype = wt.LONG
+    _kernel32.GetProcessTimes.argtypes = [wt.HANDLE] + [ctypes.POINTER(wt.FILETIME)] * 4
+    _kernel32.GetProcessTimes.restype = wt.BOOL
     _kernel32.TerminateProcess.argtypes = [wt.HANDLE, wt.UINT]
     _kernel32.TerminateProcess.restype = wt.BOOL
 
 
+_started: dict[tuple, int] = {}  # (pid, ppid, name) -> creation time, 0 when not readable
+
+
+def _creation_time(pid: int) -> int:
+    h = _kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not h:
+        return 0
+    try:
+        t = [wt.FILETIME() for _ in range(4)]
+        if not _kernel32.GetProcessTimes(h, *[ctypes.byref(x) for x in t]):
+            return 0
+        return (t[0].dwHighDateTime << 32) | t[0].dwLowDateTime
+    finally:
+        _kernel32.CloseHandle(h)
+
+
+def _drop_false_parents(procs: list[dict]) -> None:
+    """Windows gives the number of an ended process to a new one. A "parent" that is younger
+    than its child is such a newcomer; without this check its tree would include, and
+    terminate_tree would end, programs that have nothing to do with it."""
+    global _started
+    now = {}
+    for p in procs:
+        key = (p["pid"], p["ppid"], p["name"])
+        now[key] = _started.get(key) or _creation_time(p["pid"])
+    _started = now
+    times = {pid: t for (pid, _ppid, _name), t in now.items()}
+    for p in procs:
+        parent, own = times.get(p["ppid"], 0), times.get(p["pid"], 0)
+        if parent and own and parent > own:
+            p["ppid"] = 0
+
+
 def iter_processes() -> list[dict]:
-    """List all processes: [{pid, ppid, name}] (no command lines)."""
+    """List all processes: [{pid, ppid, name}] (no command lines). ppid is 0 when the parent is gone."""
     if not IS_WINDOWS:
         raise RuntimeError("winproc is Windows-only")
     snap = _kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
@@ -90,6 +125,7 @@ def iter_processes() -> list[dict]:
             ok = _kernel32.Process32NextW(snap, ctypes.byref(entry))
     finally:
         _kernel32.CloseHandle(snap)
+    _drop_false_parents(out)
     return out
 
 
@@ -114,6 +150,8 @@ def terminate_tree(root_pid: int) -> int:
         if cur in seen:
             continue
         seen.add(cur)
+        if cur == os.getpid():
+            continue  # never the guard itself
         targets.append(cur)
         stack.extend(children.get(cur, []))
     killed = 0

@@ -436,8 +436,8 @@ def cmd_uninstall(argv: list[str]) -> int:
 
     p = argparse.ArgumentParser(prog="ag uninstall")
     p.parse_args(argv)
+    removed = guard.uninstall_autostart()  # first: a hook would start the guard again
     stopped = guard.stop_running_guard()
-    removed = guard.uninstall_autostart()
     from . import claude_hook
     try:
         claude_hook.set_device_hook(None, None)

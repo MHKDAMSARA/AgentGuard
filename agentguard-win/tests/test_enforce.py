@@ -1,8 +1,10 @@
 """Agent-agnostic enforcement + watch tests (Windows only)."""
+import os
 import subprocess
 import sys
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from agwin import runner, state, watch, winproc
@@ -32,6 +34,21 @@ class TerminateTreeTests(unittest.TestCase):
             if p.poll() is None:
                 p.kill()
                 p.wait(timeout=5)
+
+
+class ParentTests(unittest.TestCase):
+    def test_a_reused_process_number_is_not_a_parent(self):
+        old, new = (900, 700, "guard.exe"), (700, 1, "powershell.exe")
+        child = (901, 700, "child.exe")
+        procs = [{"pid": a, "ppid": b, "name": c} for a, b, c in (old, new, child)]
+        with mock.patch.object(winproc, "_started", {}), \
+                mock.patch.object(winproc, "_creation_time", {900: 10, 700: 50, 901: 60}.get):
+            winproc._drop_false_parents(procs)
+        self.assertEqual([p["ppid"] for p in procs], [0, 1, 700])
+
+    def test_the_guard_never_ends_itself(self):
+        with mock.patch.object(winproc, "iter_processes", return_value=[]):
+            self.assertEqual(winproc.terminate_tree(os.getpid()), 0)
 
 
 class EnforcementTests(unittest.TestCase):

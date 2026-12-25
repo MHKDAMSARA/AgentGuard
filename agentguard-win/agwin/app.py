@@ -35,7 +35,7 @@ class Api:
             except OSError:
                 pass
         return {"state": st, "paused": guard.is_paused(self.home),
-                "allowed": self._allowed(), "version": state.VERSION,
+                "allowed": self._allowed(), "guard": self._guard_running(), "version": state.VERSION,
                 "update": settings.newer_version(self.home)}
 
     def get_settings(self):
@@ -103,6 +103,11 @@ class Api:
         import webbrowser
         return webbrowser.open(settings.RELEASES_PAGE)
 
+    def _guard_running(self):
+        return any(state.pid_alive(int(a.get("pid") or 0)) and
+                   (state.read_json(state.session_file(self.home, a.get("session"))) or {}).get("mode") == "guard"
+                   for a in state.list_active(self.home))
+
     # The Allow button lives only here, in the window. The local web page has no such call,
     # because an agent could send it too.
     def _allowed(self):
@@ -132,6 +137,13 @@ class Api:
             return {"ok": True}
         except (OSError, ValueError, policy.PolicyError) as exc:
             return {"ok": False, "error": str(exc)}
+
+    def start(self):
+        """Start the guard again when it is not running."""
+        guard.set_paused(False, self.home)
+        if not self._guard_running():
+            guard.start_guard_detached()
+        return True
 
     def pause(self):
         guard.set_paused(True, self.home)

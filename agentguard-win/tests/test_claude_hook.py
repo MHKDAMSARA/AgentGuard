@@ -74,6 +74,44 @@ class HookTests(unittest.TestCase):
             r = run_hook(["--device", str(td)], "Bash", {"command": "echo hi"}, td)
             self.assertEqual((r.returncode, r.stdout), (0, b""))
 
+    @unittest.skipUnless(os.name == "nt", "Windows only")
+    def test_dead_guard_is_started_again(self):
+        import winreg
+        with tmpdir() as td:
+            user, prog = Path(td) / "user", Path(td) / "prog"
+            home = user / ".agentguard-win"
+            home.mkdir(parents=True)
+            prog.mkdir()
+            (prog / "AgentGuard.exe").write_text("")
+            env = {k: v for k, v in os.environ.items() if k != "AG_HOME"}
+            line = '"%s" guard --quiet' % (prog / "AgentGuard.exe")
+
+            def start(args, **_kw):  # what the real program does: open the gate
+                _home, _project, srv = self._server_at(home)
+                self.addCleanup(srv.stop)
+            with mock.patch.dict(os.environ, dict(env, USERPROFILE=str(user)), clear=True), \
+                    mock.patch.object(sys, "frozen", True, create=True), \
+                    mock.patch.object(sys, "executable", str(prog / "ag.exe")), \
+                    mock.patch.object(winreg, "QueryValueEx", return_value=(line, 1)) as value, \
+                    mock.patch.object(winreg, "OpenKey"), \
+                    mock.patch.object(subprocess, "Popen", side_effect=start) as popen:
+                state.write_active(home, {"session": "old", "pid": 1, "url": "http://127.0.0.1:9/?t=x"})
+                state.write_json(state.session_file(home, "old"), {"id": "old", "mode": "guard"})
+                url = claude_hook.running_gate(str(home))
+                self.assertTrue(claude_hook._answers(url))
+                self.assertEqual(claude_hook.running_gate(str(home)), url)
+                self.assertEqual(popen.call_count, 1)
+                value.return_value = ("something else", 1)  # uninstalled: stays off
+                (home / "restart.stamp").unlink()
+                self.assertIsNone(claude_hook.revive_guard(str(home)))
+                self.assertEqual(popen.call_count, 1)
+
+    def _server_at(self, home):
+        state.write_json(state.session_file(home, "s2"), {"id": "s2", "mode": "guard", "project": None})
+        srv = DashboardServer(home, "s2", 0).start()
+        state.write_active(home, {"session": "s2", "pid": os.getpid(), "url": srv.view_url})
+        return home, None, srv
+
     def test_settings_file_keeps_everything_else(self):
         with tmpdir() as td, mock.patch.dict(os.environ, CLAUDE_CONFIG_DIR=str(td)):
             f = Path(td) / "settings.json"
