@@ -60,3 +60,7 @@ asks GitHub whether there is a newer version; you can switch that off under Sett
 - [Windows guide](agentguard-win/README.md): all commands, rules and settings
 - [Linux sandbox demo](docs/linux-demo.md): the earlier Go version for Linux, with its
   setup and troubleshooting
+
+## License
+
+[MIT](LICENSE)

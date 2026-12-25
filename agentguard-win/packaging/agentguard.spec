@@ -4,6 +4,7 @@
 import os
 ROOT = os.path.dirname(SPECPATH)
 datas = [(os.path.join(ROOT, "agwin", "assets"), "agwin/assets"),
+         (os.path.join(ROOT, os.pardir, "LICENSE"), "."),
          (os.path.join(ROOT, "agwin", "tray.ps1"), "agwin"),
          (os.path.join(ROOT, "integrations"), "integrations")]
 

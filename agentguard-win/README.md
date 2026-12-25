@@ -432,7 +432,8 @@ was changed in the last 24 hours, so your old build scripts do not ask.
 - **Project files** — polls the project tree every ~700 ms, logs `file` created /
   modified / deleted events; a sensitive name such as `.env` becomes an `alert`.
 - **Network** — parses `netstat -ano -p tcp` every ~1.2 s for connections owned by a
-  descendant pid; loopback is `info`, any external TCP connection is an `alert`.
+  descendant pid; loopback, web and DNS (ports 80, 443, 53) are `info`,
+  an external connection on any other port is an `alert`.
   (It is not an allowlist check; DNS-level exfil etc. is not covered.)
 
 Two enforcement paths: the **gate** (before a hooked tool call runs) and the

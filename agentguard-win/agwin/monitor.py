@@ -64,6 +64,18 @@ def file_kind(rel: str) -> str:
         return "info"
 
 
+ORDINARY_PORTS = {"53", "80", "443"}  # DNS and web: every agent uses these all the time
+
+
+def connection_note(host: str, port: str, proto: str) -> tuple:
+    """(decision, reason) for one observed connection. Nothing is blocked here."""
+    if host == "::1" or host.startswith("127."):
+        return "info", "Loopback %s connection observed" % proto
+    if port in ORDINARY_PORTS:
+        return "info", "Ordinary web or DNS connection observed (%s)" % proto
+    return "alert", "External %s connection on an unusual port (detection only)" % proto
+
+
 class Monitor:
     def __init__(self, home, session, project, log: EventLog, policy: dict,
                  enforce: bool = False, scope=None, notify=None):
@@ -377,12 +389,7 @@ class Monitor:
             if key in self._seen_net:
                 continue
             self._seen_net.add(key)
-            loopback = host == "::1" or host.startswith("127.")
-            if loopback:
-                decision, reason = "info", "Loopback connection observed"
-            else:
-                decision = "alert"
-                reason = "External TCP connection observed (detection only - not an allowlist check)"
+            decision, reason = connection_note(host, port, "TCP")
             self.log.emit("network", target="%s:%s" % (host, port), decision=decision,
                           reason=reason, pid=pid, state=state)
 
@@ -414,9 +421,6 @@ class Monitor:
             if key in self._seen_net:
                 continue
             self._seen_net.add(key)
-            loopback = host == "::1" or host.startswith("127.")
-            decision = "info" if loopback else "alert"
-            reason = ("Loopback UDP observed" if loopback
-                      else "External UDP endpoint observed (detection only)")
+            decision, reason = connection_note(host, port, "UDP")
             self.log.emit("network", target="%s:%s (udp)" % (host, port),
                           decision=decision, reason=reason, pid=pid, proto="udp")
