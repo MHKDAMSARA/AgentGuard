@@ -13,7 +13,7 @@ from _testutil import tmpdir
 class GuardHelperTests(unittest.TestCase):
     def test_target_names(self):
         names = guard.target_names()
-        for n in ("claude.exe", "codex.exe", "opencode.exe"):
+        for n in ("claude.exe", "codex.exe", "opencode.exe", "copilot-runtime.exe", "agy.exe"):
             self.assertIn(n, names)
         self.assertNotIn("code.exe", names)
         self.assertIn("code.exe", guard.target_names(include_editors=True))

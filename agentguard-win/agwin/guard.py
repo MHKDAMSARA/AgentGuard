@@ -31,6 +31,8 @@ AGENT_NAMES = {
     "aider.exe", "goose.exe", "gemini.exe", "qwen.exe", "crush.exe", "droid.exe",
     "amp.exe", "copilot.exe", "cursor-agent.exe", "openhands.exe", "cline.exe",
     "roo-code.exe", "kiro.exe",
+    "copilot-runtime.exe",  # GitHub Copilot inside VS Code
+    "agy.exe",  # Google Antigravity
 }
 # Editor processes that host AI chats/extensions (opt-in: they spawn many children)
 EDITOR_NAMES = {"code.exe", "cursor.exe", "windsurf.exe"}
