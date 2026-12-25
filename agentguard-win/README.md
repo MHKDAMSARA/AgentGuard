@@ -69,8 +69,9 @@ running guard, and that includes replacing it. `ag pause` / `ag resume` switch i
 
 ### Hooks for other agents
 
-`ag install` adds a hook for every agent whose settings folder exists, and the guard does the
-same at each start for agents you install later. The rest of the settings file is kept, with a
+`ag install` adds a hook for every agent whose settings folder exists. The running guard looks
+for new agents every 30 seconds, so one you install or sign in to later gets its hook too.
+Restart an agent (or VS Code) that was already open when its hook was added. The rest of the settings file is kept, with a
 copy in `*.agentguard-backup`. Switch single agents off under Settings in the app.
 
 | Agent | File | Can it ask you? |
@@ -89,6 +90,9 @@ copy in `*.agentguard-backup`. Switch single agents off under Settings in the ap
 Where an agent cannot ask, the action is blocked and you can allow it in the app. A script
 file with a dangerous command in it is then only an alert. If the hook program itself fails,
 most of these agents run the call anyway; the process watcher stays as the second layer.
+
+**Tested so far:** Claude Code in real use. The other hooks were tested with calls in the format
+each agent documents, not yet in a live, signed-in chat with Copilot or Antigravity.
 
 **MCP tools:** the guard checks the paths, commands, code and web addresses in the arguments.
 It cannot see what the MCP server does with them.

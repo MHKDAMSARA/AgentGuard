@@ -112,6 +112,21 @@ def _update_notice(home, notifier) -> None:
         time.sleep(3600)
 
 
+HOOK_CHECK_SECONDS = 30
+
+
+def _sync_hooks(home, log, told: dict) -> None:
+    """Give agents that were installed since the last check their hook; log only what changed."""
+    if os.environ.get("AG_HOME") or autostart_value() != build_guard_command()[0]:
+        return  # only the installed guard
+    from . import hooks
+    for agent, result in hooks.sync(settings.load(home)["hooks_off"]).items():
+        if result != told.get(agent) and result != "off":
+            log.emit("system", target="%s hook" % agent, reason="Hook " + result,
+                     decision="info" if result == "on" else "alert")
+        told[agent] = result
+
+
 def guard_session(home=None, port: int = DEFAULT_PORT, dashboard: bool = True,
                   enforce: bool = True, interval: float = 0.8,
                   include_editors: bool = False, extra_names=None,
@@ -172,13 +187,8 @@ def guard_session(home=None, port: int = DEFAULT_PORT, dashboard: bool = True,
         print("  Waiting for an AI agent (claude, codex, opencode, ...) to start. Ctrl+C to stop.")
         print("")
 
-    if sync_hooks and not os.environ.get("AG_HOME") and autostart_value() == build_guard_command()[0]:
-        # Only the installed guard: agents that were added since the last start get their hook.
-        from . import hooks
-        for agent, result in hooks.sync(settings.load(home)["hooks_off"]).items():
-            if result != "off":
-                log.emit("system", target="%s hook" % agent, reason="Hook " + result,
-                         decision="info" if result == "on" else "alert")
+    hooks_told: dict[str, str] = {}
+    hooks_next = 0.0
     threading.Thread(target=_update_notice, args=(home, notifier), daemon=True).start()
 
     mon = Monitor(home, sid, None, log, policy, enforce=enforce, notify=notifier)
@@ -221,6 +231,12 @@ def guard_session(home=None, port: int = DEFAULT_PORT, dashboard: bool = True,
                 continue
             if max_seconds is not None and (time.time() - t0) >= max_seconds:
                 break
+            if sync_hooks and time.monotonic() >= hooks_next:
+                hooks_next = time.monotonic() + HOOK_CHECK_SECONDS
+                try:
+                    _sync_hooks(home, log, hooks_told)
+                except Exception as exc:  # hooks are extra: never let them end the guard
+                    log.emit("system", target="hooks", decision="alert", reason="Hook check failed: %s" % exc)
             try:
                 proc_list = procs.iter_processes()
             except Exception:

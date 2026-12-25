@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from agwin import claude_hook, hooks, policy, rules, settings, state
+from agwin import claude_hook, guard, hooks, policy, rules, settings, state
 from agwin.dashboard import DashboardServer
 from agwin.events import read_session_events
 from _testutil import tmpdir
@@ -116,6 +116,28 @@ class ConfigTests(unittest.TestCase):
                 self.assertEqual(left, data, name)
             self.assertFalse(any(hooks.installed(a) for a in hooks.AGENTS))
             self.assertFalse((td / ".copilot/hooks/agentguard.json").exists())
+
+    def test_running_guard_finds_a_new_agent(self):
+        with tmpdir() as td:
+            self._home(td)
+            log, told = mock.Mock(), {}
+            env = {k: v for k, v in os.environ.items() if k != "AG_HOME"}
+            with mock.patch.dict(os.environ, env, clear=True), \
+                    mock.patch.object(guard, "autostart_value", return_value=guard.build_guard_command()[0]) as entry:
+                guard._sync_hooks(td, log, told)
+                self.assertFalse(log.emit.called)
+                os.makedirs(hooks.AGENTS["copilot"]["folder"]())
+                guard._sync_hooks(td, log, told)
+                guard._sync_hooks(td, log, told)
+                self.assertTrue(hooks.installed("copilot"))
+                self.assertEqual(log.emit.call_count, 1)  # said once, not every time
+                settings.save(td, hooks_off=["copilot"])
+                guard._sync_hooks(td, log, told)
+                self.assertFalse(hooks.installed("copilot"))
+                entry.return_value = None  # not the installed guard, or being uninstalled
+                settings.save(td, hooks_off=[])
+                guard._sync_hooks(td, log, told)
+                self.assertFalse(hooks.installed("copilot"))
 
     def test_unreadable_config_is_left_alone(self):
         with tmpdir() as td:
