@@ -26,6 +26,7 @@ IGNORE_DIRS = {
     "target", ".agentguard",
 }
 MAX_FILES = 25000
+EDITOR_KILL_RULES = {"destructive_command", "download_and_execute", "credential_theft_tool"}
 HOOK_CMD_RE = re.compile(r'(?i)^"?[^"]*(?:python[\w.]*"? -E -s "?[^"]*\\agwin\\claude_hook\.py|\\ag\.exe"? "?claude-hook)"?'
                          r' (?:http://127\.0\.0\.1:\d+|--device "?[^"]*"?)$')
 
@@ -90,6 +91,7 @@ class Monitor:
         self.started = False
         self._job = None  # aslogon.UserProcess when the agent runs as another user
         self._agent_seen = False
+        self._editors: set[int] = set()
 
     def control(self, job) -> None:
         """Follow and enforce through a job the guard owns, not only the parent chain."""
@@ -115,16 +117,23 @@ class Monitor:
             t.start()
         self.started = True
 
-    def add_root(self, pid: int) -> None:
-        """Watch one more root process (used by the auto guard)."""
+    def add_root(self, pid: int, editor: bool = False) -> None:
+        """Watch one more root process (used by the auto guard).
+
+        editor: a code editor. What runs below it may be the user's own work, so only
+        EDITOR_KILL_RULES end a process there; other matches become alerts.
+        """
         pid = int(pid)
         with self._lock:
+            if editor:
+                self._editors.add(pid)
             self._roots.add(pid)
             self._known.add(pid)
 
     def remove_root(self, pid: int) -> None:
         with self._lock:
             self._roots.discard(int(pid))
+            self._editors.discard(int(pid))
 
     def stop(self) -> None:
         self._stop.set()
@@ -150,6 +159,7 @@ class Monitor:
     def _proc_poll(self) -> None:
         with self._lock:
             roots = set(self._roots)
+            editors = set(self._editors)
         if not roots:
             return
         proc_list = procs.iter_processes()
@@ -158,14 +168,17 @@ class Monitor:
         for p in proc_list:
             children.setdefault(p["ppid"], []).append(p["pid"])
 
-        desc: set[int] = set(roots)
-        stack = list(roots)
-        while stack:
-            cur = stack.pop()
-            for c in children.get(cur, []):
-                if c not in desc:
-                    desc.add(c)
-                    stack.append(c)
+        def tree(start: set[int]) -> set[int]:
+            found, stack = set(start), list(start)
+            while stack:
+                for c in children.get(stack.pop(), []):
+                    if c not in found:
+                        found.add(c)
+                        stack.append(c)
+            return found
+
+        desc = tree(roots)
+        agent_tree = tree(roots - editors) if editors else set(desc)
         if self._job is not None:
             desc |= self._job.pids()
         with self._lock:
@@ -222,7 +235,10 @@ class Monitor:
             # Agent-agnostic enforcement: kill a matching child process tree.
             # This works no matter which AI tool (or script) spawned it, but it
             # is best-effort (polling race), not a kernel-level block.
-            if self.enforce and v.decision == "block":
+            kill = v.decision == "block" and (
+                pid in agent_tree or self._job is not None
+                or any(f["rule"] in EDITOR_KILL_RULES for f in v.findings))
+            if self.enforce and kill:
                 killed = 0
                 try:
                     killed = procs.terminate_tree(pid)

@@ -44,7 +44,9 @@ class IsolateTests(unittest.TestCase):
             victim.mkdir()
             code = ("import subprocess;subprocess.run(['powershell','-NoProfile','-Command',"
                     "'Start-Sleep 5; rd /s /q %s'])" % str(victim).replace("\\", "/"))
-            _p, res, events = self._session(td, [sys.executable, "-c", code])
+            script = Path(td) / "tool.py"  # not -c: only the child should match a rule
+            script.write_text(code, encoding="utf-8")
+            _p, res, events = self._session(td, [sys.executable, str(script)])
             self.assertEqual(res["exit_code"], 0)
             self.assertTrue(victim.exists())
             self.assertTrue(any(e["type"] == "enforcement" and e["decision"] == "blocked" for e in events))

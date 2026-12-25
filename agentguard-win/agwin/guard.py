@@ -17,7 +17,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import state, procs
+from . import detect, state, procs
 from .dashboard import DashboardServer
 from .events import EventLog, count_decisions, iso_now, read_session_events
 from .monitor import Monitor
@@ -78,24 +78,12 @@ def find_candidates(procs, names) -> list[dict]:
     return [p for p in procs if (p.get("name") or "").lower() in names]
 
 
-HEURISTIC_TOKENS = ("claude", "codex", "opencode", "aider", "goose", "gemini",
-                    "qwen", "crush", "droid", "amp", "copilot", "cursor-agent",
-                    "openhands", "cline", "roo-code", "kiro")
-
-
 def heuristic_hit(pid: int) -> bool:
-    """Catch agents hidden behind a generic host (node.exe / python.exe / bun.exe):
-    the command line still names the agent. Name-based detection is tried first."""
+    """Catch agents that run inside node.exe / python.exe / bun.exe (see detect.py)."""
     try:
-        cmd = (procs.get_cmdline(pid) or "").lower()
+        return detect.hosted_agent(detect.split_cmdline(procs.get_cmdline(pid) or ""))
     except Exception:
         return False
-    if not cmd:
-        return False
-    for tok in HEURISTIC_TOKENS:
-        if tok in cmd:
-            return True
-    return False
 
 
 def is_store_process(pid: int) -> bool:
@@ -211,8 +199,12 @@ def guard_session(home=None, port: int = DEFAULT_PORT, dashboard: bool = True,
                     continue
                 seen.add(pid)
                 nm = p.get("name") or ""
+                editor = nm.lower() in EDITOR_NAMES
+                helper = editor and watched.get(int(p.get("ppid") or 0), "").lower() == nm.lower()
                 watched[pid] = nm
-                mon.add_root(pid)
+                mon.add_root(pid, editor=editor)
+                if helper:
+                    continue  # one line per editor, not one per helper process
                 detected.append({"pid": pid, "name": nm})
                 log.emit("agent", target="%s (pid %d)" % (nm, pid), decision="info",
                          reason="AI agent detected - now watching its process tree",

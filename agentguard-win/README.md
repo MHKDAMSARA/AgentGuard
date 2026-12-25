@@ -60,8 +60,11 @@ always do, in VS Code, a terminal or another app; no sandbox or extra window is 
 - **Other agents** (Codex, Copilot, ...): there is no hook. The guard watches their processes and
   ends a dangerous command **after** it has started, so a very fast one can slip through.
 
-MCP tools are not checked. Commands you type in the VS Code terminal are watched like the
-agent's, because they run under the same program. `ag pause` / `ag resume` switch it off and on.
+MCP tools are not checked. Programs you start yourself in the VS Code terminal look the same
+as those of an agent that lives inside the editor (such as Copilot). There the guard only ends
+destructive commands, download-and-run and credential theft tools; other matches are alerts.
+The hook also reads text inside a command, so a script that merely mentions a dangerous
+command can be blocked. `ag pause` / `ag resume` switch it off and on.
 
 ## Quick start (one-command demo)
 

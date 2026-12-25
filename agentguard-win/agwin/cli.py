@@ -415,6 +415,7 @@ def cmd_install(argv: list[str]) -> int:
     except (OSError, ValueError) as exc:
         _eprint("warning: Claude Code hook not installed: %s" % exc)
     if not args.no_start:
+        guard.stop_running_guard()  # never two guards at once, e.g. after an update
         try:
             pid = guard.start_guard_detached(guard_args)
             print("device guard started in the background (pid %s)" % pid)
