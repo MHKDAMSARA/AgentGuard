@@ -17,7 +17,7 @@ KEEP_SECONDS = 600
 _EVAL = re.compile(r"\beval '((?:[^']|'\"'\"'|'\\'')*)'")
 
 _lock = threading.Lock()
-_items: deque = deque(maxlen=200)
+_items: deque = deque(maxlen=500)
 
 
 def _norm(command: str) -> str:

@@ -3,8 +3,8 @@
 A one-day, Python-stdlib-only Windows tool that watches and guards a local AI coding
 agent (opencode, or any agent you hook up) while it works on your machine.
 
-The parent folder has the older Linux sandbox demo. **This is the other part of the
-idea:** not "run the agent inside a sandbox", but "let the agent run on the real
+The [Linux demo](../docs/linux-demo.md) in this repository is the older sandbox. **This is
+the other part of the idea:** not "run the agent inside a sandbox", but "let the agent run on the real
 device, and guard the device around it":
 
 | Question | AgentGuard-W answer |
@@ -31,13 +31,13 @@ visibility, logging, policy checks and a demo — not a kernel-level boundary.
       in enforce mode (the default) **kills a matching child process tree** the moment its
       command line matches a block rule. This needs no hook and no plugin.
   Because (b) is polling based (about every 120 ms), a very fast command can finish before
-  it is killed, and a script whose dangerous logic is hidden inside a file cannot be
-  judged from the command line alone.
+  it is killed, and it judges a script file only by the commands that the script starts.
+  Only the gate reads script files (see [Hidden commands](#hidden-commands)).
 - No kernel driver / true OS-wide boundary. Everything runs with the same user rights as
   the agent, so a hostile agent could tamper with the audit log, policy or snapshot.
 - The scanner is regex heuristics. It finds obvious problems; it is not a real audit and
   gives no guarantee of security.
-- No cross-platform support, no approval dialog (block or alert only), no cloud component.
+- No cross-platform support, no cloud component.
 
 If you need a hard boundary today, use a real sandbox / VM / separate user account.
 
@@ -63,8 +63,8 @@ always do, in VS Code, a terminal or another app; no sandbox or extra window is 
 MCP tools are not checked. Programs you start yourself in the VS Code terminal look the same
 as those of an agent that lives inside the editor (such as Copilot). There the guard only ends
 destructive commands, download-and-run and credential theft tools; other matches are alerts.
-The hook also reads text inside a command, so a script that merely mentions a dangerous
-command can be blocked. `ag pause` / `ag resume` switch it off and on.
+Update AgentGuard by opening the new installer yourself: an agent is not allowed to stop the
+running guard, and that includes replacing it. `ag pause` / `ag resume` switch it off and on.
 
 ## Quick start (one-command demo)
 
@@ -163,8 +163,7 @@ accepts `--monitor-only`. Use it for a VS Code Copilot chat, Claude Code, Codex 
 tool that is already running (e.g. a VS Code window: `--name Code.exe`).
 
 What this still cannot do: guarantee that a fast command did not already finish, or
-judge the contents of a script that the command line only names by file path. That
-needs OS-level isolation (VM, separate account, kernel minifilter).
+see what a program does inside its own process. That needs OS-level isolation (VM, separate account, kernel minifilter).
 
 ### Separate Windows user (`ag isolate`)
 
@@ -333,7 +332,7 @@ are rejected (the run refuses to start with an invalid policy).
 | Rule | Examples |
 |---|---|
 | `sensitive_path` | `.ssh`, `.aws`, `.gnupg`, `.kube`, `id_rsa`, `.env`, `.npmrc`, `.git-credentials`, browser `Login Data` / `Cookies` (`.env.example` etc. excluded) |
-| `destructive_command` | `rm -rf`, recursive `Remove-Item`/`del`, `format`, `diskpart`, `shutdown`, `reg delete`, `bcdedit`, `vssadmin delete`, `icacls`/`takeown`, firewall off, service create/delete |
+| `destructive_command` | `rm -rf` (any spelling), recursive `Remove-Item`/`del`, `format`, `diskpart`, `shutdown`, `reg delete`, `bcdedit`, `vssadmin delete`, `icacls`/`takeown`, firewall off, service create/delete |
 | `defense_evasion` | `Set-MpPreference -DisableRealtimeMonitoring`, `wevtutil cl`, `Clear-EventLog` |
 | `credential_theft_tool` | `mimikatz`, `reg save HKLM\SAM`, `procdump ... lsass`, `ntdsutil`, `vaultcmd` |
 | `download_and_execute` | `curl ... \| bash`, `iwr ... \| iex`, `Invoke-Expression` + download / base64 |
@@ -341,6 +340,26 @@ are rejected (the run refuses to start with an invalid policy).
 | `write_outside_project` | file tool write/edit outside the project and temp folders |
 | `system_path_write` | write under `C:\Windows`, `Program Files` |
 | `policy_custom` | matches `extra_block_patterns` / `extra_deny_paths` |
+
+### Hidden commands
+
+The rules also read a command the way the shell will:
+
+- quotes, escapes and line breaks inside words, joined strings, character codes, and variables
+  set in the same command (`r"m" -rf x`, `a=rm; $a -rf x`, `('Remove'+'-Item')`)
+- wildcards that match a secret file (`cat .e?v`)
+- base64, including `powershell -EncodedCommand`, up to three layers deep
+
+Before Claude Code runs a script file or a `package.json` script, the gate reads it, and
+the scripts it starts. If a block rule matches in there, Claude Code asks you. It also asks
+when a command downloads a file and then runs it. **Allow** in the app remembers the script
+together with its contents, so a changed script asks again. Under `ag run`, where nobody can
+be asked, this is an alert. Websites and `.env` in a script file are not reported, because
+ordinary programs use both.
+
+Not covered: values that exist only while a program runs, imported modules, `make` and other
+build tools, scripts above 512 KB, and deletes through a language's own functions such as
+Python's `shutil.rmtree`.
 
 ### When something is blocked by mistake
 
@@ -446,7 +465,8 @@ cd agentguard-win
 python -m unittest discover -s tests -p "test_*.py"
 ```
 
-74 tests, all passing: unit tests for rules/policy/scanner/snapshot/events, a Windows
+Run them on a PC where AgentGuard is not installed, or expect the kill tests to fail now and
+then: the installed guard ends their test process first. They cover: unit tests for rules/policy/scanner/snapshot/events, a Windows
 integration test (cooperating agent through `run_session`: gate decisions, monitor
 events, dashboard state, scan report, undo), enforcement tests (`terminate_tree`, an
 unhooked agent whose matching child is killed before it can delete, monitor-only not
@@ -463,6 +483,9 @@ agwin/cli.py                    commands
 agwin/runner.py                 session orchestration, summary, undo
 agwin/gateway.py                gate request -> verdict -> audit event
 agwin/rules.py                  command / path / URL rules
+agwin/inert.py                  text that is only stored, printed or searched for
+agwin/unhide.py                 disguised commands, base64, script files
+agwin/reviews.py                commands the gate has already decided about
 agwin/policy.py                 default policy, validation, allowlist matching
 agwin/winproc.py                Win32 process enumeration + PEB command line + terminate_tree (ctypes)
 agwin/monitor.py                process / file / network watchers (+ agent-agnostic kill enforcement)

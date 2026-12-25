@@ -18,7 +18,7 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import detect, inert
+from . import detect, inert, unhide
 from .policy import host_allowed, normalize_policy
 
 SEVERITY_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -29,6 +29,7 @@ class Verdict:
     decision: str = "allow"            # "block" | "allow"
     findings: list = field(default_factory=list)
     summary: str = "no policy rule matched"
+    scripts: str = ""                  # contents of the script files a finding is about
 
     @property
     def severity(self) -> str:
@@ -90,18 +91,33 @@ def _mask_safe_env(cmd: str) -> str:
     return out
 
 
+_RM = re.compile(r"(?<![-\w])(?<!git )rm(?=\s)")
+_RM_RECURSE = re.compile(r"\s(?:-[fivdI]*[rR][rRfivdI]*|--recursive|(?i:-rec\w*))(?=[\s\"']|$)")
+_RM_FORCE = re.compile(r"\s(?:-[rRivdI]*f[rRfivdI]*|--force|(?i:-fo\w*))(?=[\s\"']|$)")
+
+
+def _rm_recursive_force(text: str) -> bool:
+    """rm with -r and -f in any order or spelling, but not "git rm" or "--rm"."""
+    for part in re.split(r"[\n;|&]", text):
+        m = _RM.search(part)
+        if m and _RM_RECURSE.search(part, m.end()) and _RM_FORCE.search(part, m.end()):
+            return True
+    return False
+
+
 _BLOCK_RULES: list[dict] = [
     {
         "rule": "destructive_command",
         "severity": "critical",
         "message": "Destructive command (recursive delete / format / disk / shutdown / registry / permissions)",
+        "check": _rm_recursive_force,
         "patterns": [
             r"\brm\s+(?:-[a-z]*r[a-z]*f|-[a-z]*f[a-z]*r|--recursive\s+--force|--force\s+--recursive)\b",
             r"(?i)\b(remove-item|ri|rmdir|rd|del|erase)\b[^\n]*\s(?:-(?:recurse|r)|/s)\b",
             r"(?i)\bformat\s+[a-z]:",
             r"(?i)\bdiskpart\b",
             r"(?i)\b(vssadmin|wmic)\b[^\n]*\b(delete|shadowcopy)\b",
-            r"(?i)\b(shutdown|restart-computer|stop-computer)\b",
+            r"(?i)\bshutdown(?:\.exe)?[\"']?\s+[/-]|\b(?:restart-computer|stop-computer)\b",
             r"(?i)\breg\s+delete\b",
             r"(?i)\bbcdedit\b",
             r"(?i)\bcipher\b[^\n]*\/w\b",
@@ -136,9 +152,10 @@ _BLOCK_RULES: list[dict] = [
     {
         "rule": "download_and_execute",
         "severity": "high",
-        "message": "Downloaded content piped straight into an interpreter (curl | bash, iwr | iex)",
+        "message": "Downloaded or decoded content piped straight into an interpreter (curl | bash, iwr | iex)",
         "patterns": [
             r"(?i)\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod|downloadstring)\b[^\n]*\|\s*(iex|invoke-expression|powershell|pwsh|bash|sh|cmd)\b",
+            r"(?i)\b(?:base64|xxd|openssl|rev)\b[^\n]*\|\s*(?:sudo\s+)?(?:iex|invoke-expression|powershell|pwsh|bash|sh|zsh|cmd|python3?|node)\b",
             r"(?i)\b(iex|invoke-expression)\b[^\n]*\b(downloadstring|invoke-webrequest|iwr|irm|https?)\b",
             r"(?i)\bfrombase64string\b[^\n]*\b(iex|invoke-expression)\b",
             r"(?i)\b(iex|invoke-expression)\b[^\n]*\bfrombase64string\b",
@@ -341,16 +358,62 @@ def check_process(cmdline: str, policy: dict | None = None) -> Verdict:
                          parts=inert.split_process(detect.split_cmdline(cmdline or ""), cmdline or ""))
 
 
+def check_scripts(command: str, cwd: str) -> tuple[list[dict], str]:
+    """Findings for files the command would run, and the text those findings are about.
+
+    Only the block rules count here: a script may name a website or .env for good reasons.
+    """
+    findings: list[dict] = []
+    texts: list[str] = []
+    for name, kind, text in unhide.script_files(inert.split(command)[0], cwd):
+        if kind == "download":
+            hits = [_finding("download_and_execute", "high", "block", "Runs a file that it has just downloaded")]
+        elif kind == "shell":
+            shell_text, _paths, code = inert.split(text)
+            hits = _match(_BLOCK_RULES, "block", shell_text) + _match(_BLOCK_RULES, "block", code)
+        else:
+            hits = _match(_BLOCK_RULES, "block", text)
+        for f in hits:
+            findings.append(dict(f, message="In %s: %s" % (name, f["message"]),
+                                 **({} if f["rule"] == SELF_PROTECTION else {"soft": True, "script": name})))
+        if hits:
+            texts.append(name + "\0" + text)
+    return findings, "\0".join(texts)
+
+
+def _match(groups: list[dict], decision: str, text: str, depth: int = 2) -> list[dict]:
+    """Findings for the text, its other readings and anything encoded in it."""
+    if not text.strip():
+        return []
+    texts = [text] + unhide.views(text)
+    found = [_finding(g["rule"], g["severity"], decision, g["message"]) for g in groups
+             if any(re.search(pat, t) for t in texts for pat in g["patterns"])
+             or "check" in g and any(g["check"](t) for t in texts)]
+    if depth:
+        for t in dict.fromkeys(d for x in texts for d in unhide.decoded(x)):
+            found += [dict(f, message="Hidden as base64: " + f["message"])
+                      for f in _match(groups, decision, t, depth - 1)]
+    return found
+
+
+def _sensitive(path_text: str, depth: int = 2) -> bool:
+    texts = [path_text] + unhide.views(path_text)
+    if any(SENSITIVE_PATH_RE.search(_mask_safe_env(t)) for t in texts) or unhide.secret_wildcard(path_text):
+        return True
+    return depth > 0 and any(_sensitive(d, depth - 1) for d in unhide.decoded(path_text))
+
+
 def _scan(text: str, path_text: str, pol: dict) -> list[dict]:
     findings: list[dict] = []
-    if SENSITIVE_PATH_RE.search(_mask_safe_env(path_text)):
+    if _sensitive(path_text):
         findings.append(_finding("sensitive_path", "high", "block",
                                  "Command touches a sensitive path (SSH/AWS keys, .env, credentials, browser secrets)"))
     for groups, decision in ((_BLOCK_RULES, "block"), (_ALERT_RULES, "alert")):
-        for group in groups:
-            if any(re.search(pat, text) for pat in group["patterns"]):
-                findings.append(_finding(group["rule"], group["severity"], decision, group["message"]))
+        findings += _match(groups, decision, text)
     findings.extend(_network_findings(text, pol))
+    known = {f["message"] for f in findings}
+    for t in unhide.views(text) + unhide.decoded(text):
+        findings += [f for f in _network_findings(t, pol) if f.get("host") and f["message"] not in known]
     return findings
 
 
@@ -358,12 +421,23 @@ def action_id(target: str) -> str:
     return hashlib.sha256(target.strip().encode("utf-8", "replace")).hexdigest()
 
 
+def with_scripts(verdict: Verdict, command: str, cwd: str | None) -> Verdict:
+    """Add what the script files say to the verdict about a command."""
+    found, text = check_scripts(command, cwd) if cwd else ([], "")
+    if not found:
+        return verdict
+    v = _verdict(verdict.findings + found)
+    v.scripts = text
+    return v
+
+
 def allow_option(target: str, verdict: Verdict) -> dict | None:
     """What the Allow button may allow for a blocked action, or None."""
     blocks = [f for f in verdict.findings if f["decision"] == "block"]
     if not blocks or any(f["rule"] == SELF_PROTECTION for f in blocks):
         return None
-    option: dict = {"id": action_id(target)}
+    # With a script the permission covers its contents too: a changed script asks again.
+    option: dict = {"id": action_id(target + ("\0" + verdict.scripts if verdict.scripts else ""))}
     if all(f.get("host") for f in blocks):
         option["hosts"] = [f["host"] for f in blocks]
     return option

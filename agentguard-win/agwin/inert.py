@@ -128,7 +128,7 @@ def split(cmd: str) -> tuple[str, str, str]:
     """(text for the command rules, text for the secret-path rule, script code)."""
     code: list[str] = []
     out, pos = [], 0
-    for m in _HEREDOC.finditer(cmd):
+    for m in _HEREDOC.finditer(cmd) if cmd.count("<<") <= 100 else ():
         kind = _heredoc_kind(cmd, m)
         if kind == "active":
             continue

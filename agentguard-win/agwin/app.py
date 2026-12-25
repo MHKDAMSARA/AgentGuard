@@ -51,7 +51,7 @@ class Api:
         """Allow a blocked action from the current session's log."""
         for ev in reversed(read_session_events(self.home, self._sid())):
             option = (ev.get("detail") or {}).get("allow") or {}
-            if ev.get("decision") == "blocked" and option.get("id") == action_id:
+            if option.get("id") == action_id:
                 if option.get("hosts"):
                     return self._change(hosts=option["hosts"])
                 return self._change(exact={"id": action_id, "text": ev.get("target", "")})

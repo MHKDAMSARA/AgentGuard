@@ -155,7 +155,7 @@ async function change(name, id) {
 }
 
 function allowControl(ev) {
-  const option = ev.decision === "blocked" && ev.detail && ev.detail.allow;
+  const option = ev.detail && ev.detail.allow;  // blocked, or you are asked each time
   if (!option) return null;
   if (isAllowed(option)) return el("span", "done", "Allowed");
   const b = el("button", "act", "Allow");

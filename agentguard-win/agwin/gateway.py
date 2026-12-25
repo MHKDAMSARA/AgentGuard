@@ -39,6 +39,14 @@ def gate_request(payload: dict, log: EventLog, policy: dict, project: Path | str
                  can_ask: bool = False) -> dict:
     """Evaluate + log + return the JSON verdict the caller (plugin/hook) uses."""
     tool, target, verdict = evaluate(payload, policy, project)
+    if tool == "bash":
+        verdict = rules.with_scripts(verdict, target, payload.get("cwd") or project)
+        verdict.findings = rules._apply_ignores(verdict.findings, policy)
+        if not can_ask:
+            # Nobody to ask: note it, and leave the script's own commands to the process watcher.
+            verdict.findings = [dict(f, decision="alert") if f.get("script") else f for f in verdict.findings]
+        scripts, verdict = verdict.scripts, rules._verdict(verdict.findings)
+        verdict.scripts = scripts
     checked, verdict = verdict, rules.apply_allowed(target, verdict, policy)
     by_user = checked is not verdict
     allowed = verdict.decision != "block"
@@ -46,10 +54,9 @@ def gate_request(payload: dict, log: EventLog, policy: dict, project: Path | str
     soft = {"write_outside_project"} | ({"network_egress"} if tool == "webfetch" else set())
     ask = can_ask and not allowed and all(
         f["rule"] in soft or f.get("soft") for f in verdict.findings if f["decision"] == "block")
-    if tool == "bash" and (allowed or ask) and (
-            by_user or rules.check_command(target, policy, raw=True).decision == "block"):
+    if tool == "bash" and (allowed or ask):
         reviews.add(target, by_user)
-    option = None if allowed or ask else rules.allow_option(target, verdict)
+    option = None if allowed else rules.allow_option(target, verdict)
     log.emit(
         "command",
         target=target,

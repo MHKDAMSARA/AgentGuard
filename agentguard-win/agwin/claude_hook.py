@@ -31,7 +31,7 @@ def to_payload(event):
     args = event.get("tool_input") or {}
     cwd = str(event.get("cwd") or os.getcwd())
     if args.get("command"):
-        return {"tool": "bash", "command": str(args["command"])}
+        return {"tool": "bash", "command": str(args["command"]), "cwd": cwd}
     if args.get("url"):
         return {"tool": "webfetch", "url": str(args["url"])}
     path = args.get("file_path") or args.get("notebook_path") or args.get("path") or ""
@@ -100,8 +100,8 @@ def main(argv):
             payload["project"] = os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd")
         try:
             verdict = ask_gate(url, payload)
-        except OSError:
-            if device:
+        except OSError as exc:
+            if device and not isinstance(exc, TimeoutError):  # too slow is not "not running"
                 return 0  # guard has just stopped
             raise
         if verdict["decision"] == "allow":
