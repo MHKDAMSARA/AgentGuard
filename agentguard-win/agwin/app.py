@@ -27,6 +27,8 @@ class Api:
     def get_state(self):
         sid = self._sid()
         st = build_state(self.home, sid)
+        st.pop("report", None)  # can be large, and the window asks every 1.5 seconds
+        st["events"] = [{k: v for k, v in e.items() if k != "prev"} for e in st["events"][-300:]]
         log = os.environ.get("AG_APP_LOG")
         if log:
             try:
@@ -179,8 +181,22 @@ class Api:
         sid = self._sid()
         if not sid:
             return ""
+        meta = state.read_json(state.session_file(self.home, sid)) or {}
+        if meta.get("status") == "running":  # a stored report would be out of date
+            return trust_mod.trust_markdown(trust_mod.build_trust(self.home, sid, meta))
         _t, md = trust_mod.load_or_build(self.home, sid)
         return md
+
+
+def _dark_mode() -> bool:
+    """Windows setting for apps; the page itself follows it too."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as key:
+            return winreg.QueryValueEx(key, "AppsUseLightTheme")[0] == 0
+    except (ImportError, OSError):
+        return False
 
 
 def run_app(home=None) -> int:
@@ -190,6 +206,6 @@ def run_app(home=None) -> int:
     html = (ASSETS / "app.html").read_text(encoding="utf-8")
     api = Api(home)
     webview.create_window("AgentGuard", html=html, js_api=api, width=1180, height=820,
-                          min_size=(900, 620), background_color="#f5f4f0")
+                          min_size=(900, 620), background_color="#101715" if _dark_mode() else "#eef2f0")
     webview.start()
     return 0

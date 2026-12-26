@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -23,6 +24,19 @@ def resolve_sid(home, explicit: str | None = None) -> str | None:
     if active and active.get("session"):
         return active["session"]
     return state.latest_session(home)
+
+
+def running_agents(events: list[dict]) -> list[dict]:
+    """[{name, pid}] of the agents that were found and have not ended."""
+    found: dict = {}
+    for e in events:
+        detail = e.get("detail") or {}
+        if e.get("type") == "agent":
+            found[detail.get("pid")] = {"name": detail.get("name", ""), "pid": detail.get("pid")}
+        elif e.get("type") == "agent_exit":
+            m = re.search(r"\(pid (\d+)\)$", str(e.get("target", "")))
+            found.pop(int(m.group(1)) if m else None, None)
+    return list(found.values())
 
 
 def build_state(home, sid: str | None = None) -> dict:
@@ -48,6 +62,9 @@ def build_state(home, sid: str | None = None) -> dict:
         "active": active,
         "counts": count_decisions(events),
         "events": events[-500:],
+        # blocks and alerts must not scroll away behind hundreds of ordinary events
+        "important": [e for e in events if e.get("decision") in ("blocked", "alert")][-200:],
+        "agents": running_agents(events),
         "event_total": len(events),
         "report": report,
         "policy": {"allow_hosts": hosts, "source": source},

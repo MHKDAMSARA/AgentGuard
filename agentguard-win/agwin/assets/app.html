@@ -6,173 +6,284 @@
 <title>AgentGuard</title>
 <style>
   :root{
-    --bg:#1e1e1e; --panel:#252526; --ink:#e6e6e6; --muted:#9a9a9a; --line:#383838;
-    --accent:#4cc2ff; --warn:#d7a648; --bad:#e06c75;
+    color-scheme:light dark;
+    --bg:#eef2f0; --surface:#fff; --ink:#15211d; --muted:#586963; --line:#d8e0dc; --hover:#f3f7f5;
+    --accent:#0f6a54; --on-accent:#fff; --blocked:#b0281d; --alert:#855600; --code:#f1f5f3;
+    --band:#0f4d3e; --band-ink:#f0faf6; --band-soft:#b4d9cc;
+    --text:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+    --display:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;
+    --mono:"Cascadia Code",Consolas,ui-monospace,monospace;
   }
+  @media (prefers-color-scheme:dark){ :root{
+    --bg:#101715; --surface:#18211e; --ink:#e4ece9; --muted:#96a8a1; --line:#2a3632; --hover:#1f2a26;
+    --accent:#62cba9; --on-accent:#08201a; --blocked:#ff8f7f; --alert:#e5b44c; --code:#111916;
+  } }
+  body.paused{--band:#6a4700; --band-ink:#fff8e8; --band-soft:#f0d8a2;}
+  body.stopped{--band:#8a2018; --band-ink:#fff3f1; --band-soft:#f7c6c0;}
+  body.idle{--band:#3f4f4a; --band-soft:#c6d3ce;}
   *{box-sizing:border-box}
+  [hidden]{display:none !important}
   html,body{height:100%}
-  body{margin:0;background:var(--bg);color:var(--ink);
-       font-family:"Segoe UI",system-ui,-apple-system,sans-serif;font-size:13px;}
-  .wrap{max-width:1000px;margin:0 auto;padding:18px 24px 16px;}
-  header{display:flex;align-items:center;justify-content:space-between;
-         padding-bottom:11px;margin-bottom:16px;border-bottom:1px solid var(--line);}
-  .brand{display:flex;align-items:center;gap:8px;}
-  .mark{width:22px;height:22px;border-radius:5px;background:var(--accent);display:grid;place-items:center;}
-  .mark svg{width:13px;height:13px;}
-  .brand span{font-weight:600;font-size:13px;letter-spacing:.01em;}
-  .status{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:12px;}
-  .dot{width:7px;height:7px;border-radius:50%;background:#666;}
-  .dot.on{background:var(--accent);}
-  .dot.off{background:var(--bad);}
-  .dot.paused{background:var(--warn);}
-  .hero{margin-bottom:14px;}
-  .hero h1{margin:0 0 4px;font-size:18px;font-weight:600;letter-spacing:-.01em;}
-  .hero p{margin:0;color:var(--muted);font-size:12px;}
-  .stats{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:6px;
-         overflow:hidden;margin-bottom:14px;}
-  .stat{flex:1;padding:11px 16px 10px;border-left:1px solid var(--line);}
-  .stat:first-child{border-left:none;}
-  .stat .num{display:block;font-size:22px;font-weight:600;line-height:1.1;font-variant-numeric:tabular-nums;}
-  .stat .lbl{display:block;margin-top:3px;color:var(--muted);font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;}
-  .stat.blocked .num{color:var(--bad);} .stat.alerts .num{color:var(--warn);}
-  .stat.findings .num{color:var(--accent);}
-  .cols{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(230px,.75fr);gap:12px;align-items:start;}
-  .card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:13px 15px;}
-  .card h2{margin:0;font-size:11.5px;color:var(--muted);letter-spacing:.03em;font-weight:600;}
-  .card-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:9px;}
-  .link{background:none;border:none;color:var(--muted);font:inherit;font-size:11.5px;cursor:pointer;padding:1px 3px;}
-  .link:hover{color:var(--ink);}
-  .events{max-height:320px;overflow:auto;}
-  .ev{display:flex;gap:9px;align-items:baseline;padding:6px 0;border-top:1px solid #303030;font-size:12px;}
-  .ev:first-child{border-top:none;}
-  .ev .t{color:var(--muted);flex:0 0 56px;font-size:11px;font-variant-numeric:tabular-nums;}
-  .ev .d{flex:0 0 58px;font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);}
-  .ev.blocked .d{color:var(--bad);} .ev.alert .d{color:var(--warn);} .ev.allowed .d{color:var(--accent);}
-  .ev .txt{min-width:0;overflow-wrap:anywhere;color:#bcbcbc;}
-  .ev .txt b{font-weight:500;color:#dcdcdc;}
-  .ev .act{margin-left:auto;flex:none;align-self:center;padding:2px 10px;font-size:11.5px;}
-  .ev .done{margin-left:auto;flex:none;color:var(--accent);font-size:11px;}
-  #allowedCard{margin-top:12px;display:none;}
-  .empty{color:var(--muted);padding:16px 0;font-size:12px;}
-  .controls{display:flex;flex-direction:column;gap:6px;margin-top:11px;}
-  button{font:inherit;cursor:pointer;border-radius:4px;border:1px solid var(--line);background:transparent;
-          color:var(--ink);padding:7px 10px;text-align:left;font-size:12.5px;}
-  button:hover{background:#2d2d2d;}
-  button.primary{background:#0e639c;border-color:#0e639c;color:#fff;}
-  button.primary:hover{background:#1177bb;}
-  button:disabled{opacity:.55;cursor:default;}
-  .note{color:var(--muted);font-size:11px;margin:10px 0 0;line-height:1.5;}
-  #trustPanel{margin-top:12px;display:none;}
-  #trustText{white-space:pre-wrap;font-family:ui-monospace,Consolas,monospace;font-size:11px;color:#c4c4c4;
-             margin:0;max-height:300px;overflow:auto;line-height:1.5;}
-  footer{margin-top:16px;color:#6f6f6f;font-size:10.5px;display:flex;justify-content:space-between;}
-  .banner{display:none;align-items:center;justify-content:space-between;background:#12384d;border-radius:6px;padding:7px 14px;margin-bottom:12px;}
-  .banner .link{color:var(--accent);}
-  nav{display:flex;gap:4px;margin-left:28px;margin-right:auto;}
-  .tab{border:none;color:var(--muted);padding:5px 11px;}
-  .tab.on{color:var(--ink);background:#2d2d2d;}
-  #settingsPage .card{margin-bottom:12px;}
-  .small{padding:4px 11px;font-size:12px;}
-  .opt{display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid #303030;}
-  .opt:first-child{border-top:none;}
-  .opt label{display:flex;align-items:center;gap:10px;cursor:pointer;min-width:0;overflow-wrap:anywhere;}
-  .opt input{accent-color:var(--accent);width:15px;height:15px;flex:none;}
-  .opt .hint{color:var(--muted);font-size:11.5px;}
-  .opt button{margin-left:auto;}
-  #siteForm{display:flex;gap:8px;}
-  #siteForm input{flex:1;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:5px 9px;}
-  #settingsError{color:var(--bad);}
-  :focus-visible{outline:2px solid var(--accent);outline-offset:1px;}
-  @media (max-width:820px){ .stats{flex-wrap:wrap} .stat{flex:1 1 45%;border-left:none;border-top:1px solid var(--line)} .cols{grid-template-columns:1fr} }
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 var(--text);display:flex;}
+  h1,h2,p{margin:0}
+  button,input{font:inherit;color:inherit}
+  button{cursor:pointer}
+  :focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+
+  /* left side */
+  .rail{width:196px;flex:none;display:flex;flex-direction:column;padding:22px 12px 16px;border-right:1px solid var(--line);}
+  .brand{display:flex;align-items:center;gap:9px;padding:0 10px 22px;font:600 16px/1 var(--display);}
+  .brand svg{width:22px;height:24px;color:var(--accent);}
+  nav{display:flex;flex-direction:column;gap:2px;}
+  nav button{border:0;background:none;text-align:left;padding:8px 10px;border-radius:6px;color:var(--muted);}
+  nav button:hover{background:var(--hover);color:var(--ink);}
+  nav button[aria-current]{background:var(--surface);color:var(--ink);font-weight:600;}
+  .rail footer{margin-top:auto;padding:0 10px;color:var(--muted);font-size:12px;}
+  .rail footer span{display:block;}
+
+  main{flex:1;min-width:0;overflow:auto;padding:22px 28px 36px;}
+  main > div{max-width:1080px;margin:0 auto;}
+  .page-title{font:600 24px/1.2 var(--display);margin-bottom:18px;}
+  .update{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;padding:8px 8px 8px 16px;
+          border:1px solid var(--accent);border-radius:8px;}
+
+  /* is this PC protected? */
+  .band{display:flex;align-items:center;gap:20px;padding:24px 26px;border-radius:12px;background:var(--band);color:var(--band-ink);}
+  .band svg{width:44px;height:50px;flex:none;}
+  .band .off-mark{display:none}
+  body.paused .band .on-mark,body.stopped .band .on-mark,body.idle .band .on-mark{display:none}
+  body.paused .band .off-mark,body.stopped .band .off-mark,body.idle .band .off-mark{display:inline}
+  .band h1{font:600 27px/1.2 var(--display);letter-spacing:-.01em;}
+  .band p{margin-top:4px;color:var(--band-soft);}
+  .band div{flex:1;min-width:0;}
+  .band button{flex:none;padding:8px 20px;border-radius:7px;border:1px solid var(--band-soft);background:none;color:var(--band-ink);font-weight:600;}
+  .band button:hover{background:rgba(255,255,255,.12);}
+  .band button:focus-visible{outline-color:var(--band-ink);}
+  body.paused .band button,body.stopped .band button{background:var(--band-ink);color:var(--band);border-color:var(--band-ink);}
+
+  .counts{display:flex;margin:6px 0 20px;}
+  .counts button{display:flex;align-items:baseline;gap:9px;padding:12px 26px;border:0;border-left:1px solid var(--line);background:none;color:var(--muted);}
+  .counts button:first-child{border-left:0;}
+  .counts button:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px;}
+  .counts b{font:600 22px/1 var(--display);font-variant-numeric:tabular-nums;color:var(--ink);}
+  .counts .has-blocked b{color:var(--blocked);}
+
+  .cols{display:grid;grid-template-columns:minmax(0,1fr) 288px;gap:18px;align-items:start;}
+  .side{display:grid;gap:18px;}
+  .panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden;}
+  .panel > header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 18px;border-bottom:1px solid var(--line);}
+  .panel h2{font:600 15px/1.3 var(--display);}
+  .panel .body{padding:14px 18px;}
+  .stack{display:grid;gap:18px;max-width:760px;}
+  .note{color:var(--muted);font-size:13px;}
+  .empty{padding:26px 18px;color:var(--muted);}
+
+  .btn{padding:5px 14px;border-radius:6px;border:1px solid var(--line);background:var(--surface);white-space:nowrap;}
+  .btn:hover{background:var(--hover);}
+  .btn:disabled{opacity:.55;cursor:default;}
+  .btn.main{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600;}
+  .btn.text{border:0;background:none;color:var(--accent);padding:4px 8px;}
+  .btn.text:hover{text-decoration:underline;}
+
+  /* one thing an agent did */
+  .ev{display:flex;align-items:flex-start;gap:14px;padding:12px 18px;border-top:1px solid var(--line);}
+  .ev:first-child{border-top:0;}
+  .ev details{flex:1;min-width:0;}
+  .ev summary{list-style:none;cursor:pointer;border-radius:4px;}
+  .ev summary::-webkit-details-marker{display:none}
+  .ev .what{display:flex;gap:8px;align-items:baseline;}
+  .ev .what strong{font-weight:600;min-width:0;}
+  .ev .tag{flex:none;font-size:13px;font-weight:600;color:var(--muted);}
+  .ev.blocked .tag{color:var(--blocked);} .ev.alert .tag{color:var(--alert);}
+  .ev time{flex:none;width:44px;padding-top:1px;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums;}
+  .ev time.long{width:88px;}
+  .ev code{display:block;margin-top:3px;font:12.5px/1.5 var(--mono);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ev details[open] code{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink);background:var(--code);border-radius:6px;padding:8px 10px;margin-top:8px;}
+  .ev .why{margin-top:8px;color:var(--muted);font-size:13px;overflow-wrap:anywhere;}
+  .ev .done{color:var(--accent);font-size:13px;padding-top:4px;}
+  #events .ev{padding-top:9px;padding-bottom:9px;}
+
+  .line{display:flex;align-items:center;gap:10px;padding:9px 18px;border-top:1px solid var(--line);}
+  .line:first-child{border-top:0;}
+  .line > span{flex:1;min-width:0;overflow-wrap:anywhere;}
+  .line small{display:block;color:var(--muted);font-size:12.5px;}
+  .live{width:9px;height:9px;flex:none;border-radius:50%;border:1.5px solid var(--muted);}
+  .live.on{background:var(--accent);border-color:var(--accent);}
+
+  .tools{display:flex;flex-wrap:wrap;gap:8px 6px;align-items:center;margin-bottom:14px;}
+  .chip{padding:5px 13px;border-radius:99px;border:1px solid var(--line);background:none;color:var(--muted);}
+  .chip:hover{color:var(--ink);}
+  .chip[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg);}
+  input[type=text],input[type=search]{padding:6px 11px;border:1px solid var(--line);border-radius:6px;background:var(--surface);min-width:0;}
+  .tools input{margin-left:auto;width:230px;}
+
+  .switch{display:flex;align-items:center;gap:14px;padding:11px 18px;border-top:1px solid var(--line);cursor:pointer;}
+  .switch:first-child{border-top:0;}
+  .switch span{flex:1;}
+  .switch small{display:block;color:var(--muted);font-size:12.5px;}
+  .switch input{appearance:none;flex:none;width:38px;height:22px;margin:0;border-radius:11px;background:var(--muted);position:relative;cursor:pointer;}
+  .switch input::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--surface);transition:left .12s;}
+  .switch input:checked{background:var(--accent);}
+  .switch input:checked::after{left:19px;}
+  #siteForm{display:flex;gap:8px;margin-bottom:8px;} #siteForm input{flex:1;}
+  .error{color:var(--blocked);} .error:empty{display:none;}
+
+  #trustText{padding:16px 22px 20px;max-width:75ch;overflow-wrap:anywhere;}
+  #trustText h3{font:600 16px/1.3 var(--display);margin:20px 0 6px;}
+  #trustText p{margin:0 0 5px;} #trustText .li{padding-left:16px;text-indent:-12px;}
+  #trustText code{font:12.5px/1.5 var(--mono);background:var(--code);border-radius:4px;padding:1px 5px;}
+
+  dialog{width:min(540px,calc(100vw - 48px));padding:22px 24px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);}
+  dialog::backdrop{background:rgba(6,14,11,.55);}
+  dialog h2{font:600 19px/1.3 var(--display);margin-bottom:10px;}
+  dialog pre{margin:0 0 10px;max-height:190px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--code);border-radius:6px;padding:10px 12px;font:12.5px/1.5 var(--mono);}
+  dialog form{display:flex;justify-content:flex-end;gap:8px;margin-top:18px;}
+
+  @media (max-width:1020px){ .cols{grid-template-columns:minmax(0,1fr)} main{padding-left:20px;padding-right:20px} }
+  @media (prefers-reduced-motion:reduce){ *{transition:none !important} }
+  @media (forced-colors:active){ .live.on,.switch input:checked{forced-color-adjust:none} .band{border:1px solid} }
 </style>
 </head>
-<body>
-<div class="wrap">
-  <div class="banner" id="update"><span id="updateText"></span><button class="link" id="updateBtn" type="button">Download</button></div>
-  <header>
-    <div class="brand">
-      <div class="mark">
-        <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M5 12.5 10 17.5 19 7.5"/>
-        </svg>
-      </div>
-      <span>AgentGuard</span>
-    </div>
-    <nav><button class="tab on" id="tabHome" type="button">Activity</button><button class="tab" id="tabSettings" type="button">Settings</button></nav>
-    <div class="status"><span class="dot" id="dot"></span><span id="statusText">Loading</span></div>
-  </header>
+<body class="idle">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="shield" viewBox="0 0 44 50"><path d="M22 2 41 9v15c0 12-8 19.500-19 24C11 43.500 3 36 3 24V9z" fill="currentColor" fill-opacity=".16" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/></symbol>
+</svg>
 
-  <main id="settingsPage" hidden>
-    <section class="card">
-      <div class="card-head"><h2>AI agents that ask AgentGuard first</h2></div>
-      <div id="agents"></div>
-      <p class="note">Other agents are watched while they run. A dangerous command of theirs is ended just after it starts.</p>
-    </section>
-    <section class="card">
-      <div class="card-head"><h2>Folders agents may not touch</h2><button id="addFolder" class="small" type="button">Add folder</button></div>
-      <div id="folders"></div>
-    </section>
-    <section class="card">
-      <div class="card-head"><h2>Allowed websites</h2></div>
-      <form id="siteForm"><input id="site" type="text" placeholder="docs.example.com" aria-label="Website to allow"><button class="small" type="submit">Allow website</button></form>
-      <p class="note">Websites you allowed are listed under Activity, where you can remove them.</p>
-    </section>
-    <section class="card">
-      <div class="card-head"><h2>Options</h2></div>
-      <div id="options"></div>
-    </section>
-    <p class="note" id="settingsError" role="alert"></p>
-  </main>
-
-  <div id="homePage">
-  <section class="hero">
-    <h1 id="headline">Monitoring active</h1>
-    <p id="subline">Guard process session</p>
-  </section>
-
-  <section class="stats">
-    <div class="stat blocked"><span class="num" id="s-blocked">0</span><span class="lbl">Blocked</span></div>
-    <div class="stat alerts"><span class="num" id="s-alerts">0</span><span class="lbl">Alerts</span></div>
-    <div class="stat"><span class="num" id="s-allowed">0</span><span class="lbl">Allowed</span></div>
-    <div class="stat findings"><span class="num" id="s-findings">&ndash;</span><span class="lbl">Scan findings</span></div>
-  </section>
-
-  <div class="cols">
-    <section class="card">
-      <div class="card-head"><h2>Recent activity</h2><button class="link" id="refreshBtn" type="button">Refresh</button></div>
-      <div class="events" id="events"><div class="empty">Looking for a session&hellip;</div></div>
-    </section>
-
-    <aside>
-      <section class="card">
-        <div class="card-head"><h2>Controls</h2></div>
-        <div class="controls">
-          <button id="toggleBtn" class="primary" type="button">Pause</button>
-          <button id="scanBtn" type="button">Run scan now</button>
-          <button id="trustBtn" type="button">Trust report</button>
-        </div>
-        <p class="note" id="ctrlNote">The guard runs quietly in the background. Pause to stop detection and enforcement.</p>
-      </section>
-      <section class="card" id="allowedCard">
-        <div class="card-head"><h2>Allowed by you</h2></div>
-        <div id="allowed"></div>
-      </section>
-    </aside>
-  </div>
-
-  <section class="card" id="trustPanel">
-    <div class="card-head"><h2>Trust report</h2><button class="link" id="closeTrust" type="button">Close</button></div>
-    <pre id="trustText"></pre>
-  </section>
-
-  </div>
-
-  <footer><span id="footLeft">Local only</span><span id="version">AgentGuard</span></footer>
+<div class="rail">
+  <div class="brand"><svg aria-hidden="true"><use href="#shield"/></svg>AgentGuard</div>
+  <nav aria-label="Pages">
+    <button type="button" data-page="home" id="tabHome" aria-current="page">Overview</button>
+    <button type="button" data-page="activity" id="tabActivity">Activity</button>
+    <button type="button" data-page="reports" id="tabReports">Reports</button>
+    <button type="button" data-page="settings" id="tabSettings">Settings</button>
+  </nav>
+  <footer><span>Everything stays on this PC</span><span id="version"></span></footer>
 </div>
+
+<main>
+  <div>
+    <div class="update" id="update" hidden><span id="updateText"></span><button class="btn main" id="updateBtn" type="button">Get it</button></div>
+    <p class="error" id="problem" role="alert"></p>
+
+    <section id="homePage">
+      <div class="band">
+        <svg viewBox="0 0 44 50" aria-hidden="true"><use href="#shield"/>
+          <path class="on-mark" d="m13.500 25 6 6L31 19" fill="none" stroke="currentColor" stroke-width="3.500" stroke-linecap="round" stroke-linejoin="round"/>
+          <path class="off-mark" d="M22 15v12m0 7v.1" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>
+        <div role="status"><h1 id="headline">Starting</h1><p id="subline"></p></div>
+        <button id="toggleBtn" type="button" hidden>Pause</button>
+      </div>
+      <div class="counts">
+        <button type="button" data-filter="blocked" id="c-blocked"><b id="s-blocked">0</b> blocked</button>
+        <button type="button" data-filter="alert"><b id="s-alerts">0</b> noted</button>
+        <button type="button" data-filter="allowed"><b id="s-allowed">0</b> allowed</button>
+      </div>
+      <div class="cols">
+        <section class="panel">
+          <header><h2>Stopped, or you were asked</h2></header>
+          <div id="attention"></div>
+        </section>
+        <div class="side">
+          <section class="panel"><header><h2>AI agents on this PC</h2></header><div id="agentList"></div></section>
+          <section class="panel" id="allowedCard" hidden><header><h2>Allowed by you</h2></header><div id="allowed"></div></section>
+        </div>
+      </div>
+    </section>
+
+    <section id="activityPage" hidden>
+      <h1 class="page-title">Activity</h1>
+      <div class="tools" id="filters">
+        <button class="chip" type="button" data-filter="main" aria-pressed="true">What agents did</button>
+        <button class="chip" type="button" data-filter="blocked" aria-pressed="false">Blocked</button>
+        <button class="chip" type="button" data-filter="alert" aria-pressed="false">Noted</button>
+        <button class="chip" type="button" data-filter="allowed" aria-pressed="false">Allowed</button>
+        <button class="chip" type="button" data-filter="all" aria-pressed="false">Every detail</button>
+        <input type="search" id="search" placeholder="Search" aria-label="Search activity">
+      </div>
+      <div class="panel"><div id="events"></div></div>
+    </section>
+
+    <section id="reportsPage" hidden>
+      <h1 class="page-title">Reports</h1>
+      <div class="stack">
+        <section class="panel">
+          <header><h2>Security scan</h2><button class="btn" id="scanBtn" type="button">Scan last project</button></header>
+          <p class="body note" id="scanNote" role="status">Looks for passwords, unsafe code and suspicious files in the last project you started with &ldquo;ag run&rdquo;.</p>
+        </section>
+        <section class="panel">
+          <header><h2>Trust report</h2><button class="btn" id="trustBtn" type="button">Show report</button></header>
+          <p class="body note" id="trustNote">A summary of what the agents did in this session and what is worth checking.</p>
+          <div id="trustText" hidden></div>
+        </section>
+      </div>
+    </section>
+
+    <section id="settingsPage" hidden>
+      <h1 class="page-title">Settings</h1>
+      <div class="stack">
+        <p class="error" id="settingsError" role="alert"></p>
+        <section class="panel">
+          <header><h2>Agents that ask AgentGuard first</h2></header>
+          <div id="agents"></div>
+          <p class="body note">Other agents are watched while they run. A dangerous command of theirs is ended just after it starts.</p>
+        </section>
+        <section class="panel">
+          <header><h2>Folders agents may not touch</h2><button id="addFolder" class="btn" type="button">Add folder</button></header>
+          <div id="folders"></div>
+        </section>
+        <section class="panel">
+          <header><h2>Allowed websites</h2></header>
+          <div class="body">
+            <form id="siteForm"><input id="site" type="text" placeholder="docs.example.com" aria-label="Website to allow"><button class="btn" type="submit">Allow website</button></form>
+            <p class="note">What you allowed is listed on the Overview page, where you can remove it.</p>
+          </div>
+        </section>
+        <section class="panel"><header><h2>Options</h2></header><div id="options"></div></section>
+      </div>
+    </section>
+  </div>
+</main>
+
+<dialog id="ask" aria-labelledby="askTitle">
+  <h2 id="askTitle"></h2><pre id="askWhat"></pre><p class="note" id="askWhy"></p>
+  <form method="dialog"><button class="btn" value="no" autofocus>Cancel</button><button class="btn main" value="yes" id="askYes">Allow</button></form>
+</dialog>
 
 <script>
 "use strict";
-const state = { data: null, paused: false };
+const $ = id => document.getElementById(id);
+const PAGES = ["home", "activity", "reports", "settings"];
+const state = { filter: "main", agents: [], allowed: [], events: [], drawn: {} };
+
+// The rules in everyday words. The exact rule text stays in the details of each row.
+const RULES = {
+  destructive_command: "Deletes or changes things that are hard to undo",
+  sensitive_path: "Touches passwords, keys or other secret files",
+  network_egress: "Contacts a website you have not allowed",
+  download_and_execute: "Downloads something and runs it",
+  credential_theft_tool: "Uses a tool that steals passwords",
+  defense_evasion: "Turns off Windows protection",
+  guard_protection: "Tries to change AgentGuard itself",
+  write_outside_project: "Writes outside the project folder",
+  system_path_write: "Writes into a Windows folder",
+  protected_folder: "Touches a folder you protected",
+  policy_custom: "Matches one of your own rules",
+  policy_custom_path: "Touches a path you blocked",
+  recursive_delete: "Deletes a whole folder",
+  package_install: "Installs a package",
+  registry_change: "Changes the Windows registry",
+  service_or_task_change: "Changes a service or scheduled task",
+  execution_policy: "Changes which scripts may run",
+  obfuscation: "Hides what it does",
+};
+const PROGRAMS = {
+  "claude.exe": "Claude Code", "claude-code.exe": "Claude Code", "code.exe": "VS Code", "copilot-runtime.exe": "GitHub Copilot",
+  "copilot.exe": "GitHub Copilot", "agy.exe": "Google Antigravity", "codex.exe": "Codex", "gemini.exe": "Gemini CLI",
+  "cursor.exe": "Cursor", "cursor-agent.exe": "Cursor", "qwen.exe": "Qwen Code", "droid.exe": "Factory Droid",
+  "windsurf.exe": "Devin / Windsurf", "kiro.exe": "Kiro", "opencode.exe": "opencode", "opencode-cli.exe": "opencode",
+  "aider.exe": "Aider", "goose.exe": "Goose", "amp.exe": "Amp", "crush.exe": "Crush", "cline.exe": "Cline",
+};
+const program = name => PROGRAMS[String(name || "").toLowerCase()] || String(name || "").replace(/\.exe$/i, "");
 
 function el(tag, cls, text) {
   const n = document.createElement(tag);
@@ -180,220 +291,282 @@ function el(tag, cls, text) {
   if (text !== undefined && text !== null) n.textContent = String(text);
   return n;
 }
-
-function timeOf(ts) {
-  const s = String(ts || "");
-  return s.length >= 19 ? s.slice(11, 19) : s;
-}
-
-function isAllowed(option) {
-  const ids = state.allowed.map(a => a.id);
-  return ids.includes(option.id) || (option.hosts || []).length > 0 && option.hosts.every(h => ids.includes(h));
-}
-
-async function change(name, id) {
-  try {
-    const res = await api(name, id);
-    if (!res.ok) window.alert(res.error || "Could not change the policy.");
-  } catch (e) { window.alert("Could not change the policy."); }
-  await refresh();
-}
-
-function allowControl(ev) {
-  const option = ev.detail && ev.detail.allow;  // blocked, or you are asked each time
-  if (!option) return null;
-  if (isAllowed(option)) return el("span", "done", "Allowed");
-  const b = el("button", "act", "Allow");
+function button(text, cls, onClick) {
+  const b = el("button", "btn " + (cls || ""), text);
   b.type = "button";
-  b.addEventListener("click", () => {
-    const what = option.hosts
-      ? "Allow AI agents to contact this website from now on?\n\n" + option.hosts.join("\n")
-      : "Allow AI agents to do exactly this from now on?\n\n" + (ev.target || "") + "\n\n" + (ev.reason || "");
-    if (window.confirm(what)) change("allow", option.id);
-  });
+  b.addEventListener("click", onClick);
   return b;
 }
-
-function renderAllowed() {
-  const box = document.getElementById("allowed");
-  box.innerHTML = "";
-  for (const a of state.allowed) {
-    const row = el("div", "ev");
-    row.appendChild(el("span", "txt", a.text.slice(0, 160)));
-    const b = el("button", "act", "Remove");
-    b.type = "button";
-    b.addEventListener("click", () => change("remove_allowed", a.id));
-    row.appendChild(b);
-    box.appendChild(row);
-  }
-  document.getElementById("allowedCard").style.display = state.allowed.length ? "block" : "none";
-}
-
-function row(text, hint, on, change) {
-  const d = el("div", "opt"), l = el("label"), i = el("input");
-  i.type = "checkbox"; i.checked = on;
-  i.addEventListener("change", () => save(change(i.checked)));
-  l.append(i, el("span", "", text));
-  d.appendChild(l);
-  if (hint) d.appendChild(el("span", "hint", hint));
-  return d;
-}
-
-async function save(promise) {
-  let error = "";
-  try { const res = await promise; if (res && res.ok === false) error = res.error; }
-  catch (e) { error = "Could not save this setting."; }
-  await loadSettings();
-  document.getElementById("settingsError").textContent = error;
-}
-
-async function loadSettings() {
-  const s = await api("get_settings");
-  document.getElementById("settingsError").textContent = s.error;
-  document.getElementById("agents").replaceChildren(...s.agents.map(a =>
-    row(a.title, a.on ? a.note : "", a.on, on => api("set_agent", a.id, on))));
-  document.getElementById("options").replaceChildren(
-    row("Let agents write outside the project folder without asking", "", s.outside, on => api("set_option", "outside", on)),
-    row("Show a Windows notification when something is blocked", "", s.notify, on => api("set_option", "notify", on)),
-    row("Check once a day for a new version", "asks github.com", s.update_check, on => api("set_option", "update_check", on)));
-  document.getElementById("folders").replaceChildren(...(s.folders.length ? s.folders.map(f => {
-    const d = el("div", "opt"), b = el("button", "small", "Remove");
-    b.type = "button";
-    b.addEventListener("click", () => save(api("remove_folder", f)));
-    d.append(el("span", "", f), b);
-    return d;
-  }) : [el("div", "empty", "No folder added. Agents can read files outside the project.")]));
-}
-
-function show(settings) {
-  document.getElementById("settingsPage").hidden = !settings;
-  document.getElementById("homePage").hidden = settings;
-  document.getElementById("tabSettings").classList.toggle("on", settings);
-  document.getElementById("tabHome").classList.toggle("on", !settings);
-  if (settings) loadSettings();
-}
-
-function render(r) {
-  document.getElementById("update").style.display = r.update ? "flex" : "none";
-  document.getElementById("updateText").textContent = "AgentGuard " + (r.update || "") + " is available.";
-  state.allowed = r.allowed || [];
-  document.getElementById("version").textContent = "AgentGuard " + (r.version || "");
-  renderAllowed();
-  state.data = r.state;
-  state.paused = !!r.paused;
-  state.stopped = !r.guard && !(r.state && r.state.active);
-  const st = r.state || {};
-  const c = st.counts || {};
-  document.getElementById("s-blocked").textContent = c.blocked || 0;
-  document.getElementById("s-alerts").textContent = c.alert || 0;
-  document.getElementById("s-allowed").textContent = c.allowed || 0;
-  const rf = st.report && st.report.summary ? st.report.summary.findings : null;
-  document.getElementById("s-findings").textContent = rf === null ? "\u2013" : rf;
-
-  const dot = document.getElementById("dot");
-  const statusText = document.getElementById("statusText");
-  const headline = document.getElementById("headline");
-  const subline = document.getElementById("subline");
-  dot.className = "dot";
-  if (state.paused) {
-    dot.classList.add("paused"); statusText.textContent = "Paused";
-    headline.textContent = "Monitoring paused";
-    subline.textContent = "Resume to continue watching for AI agent activity.";
-  } else if (!r.guard && !st.active) {
-    dot.classList.add("off"); statusText.textContent = "Not running";
-    headline.textContent = "AgentGuard is not running";
-    subline.textContent = "AI agents are not being checked. Press Start to protect this PC again.";
-  } else if (!st.session) {
-    statusText.textContent = "Idle";
-    headline.textContent = "No session";
-    subline.textContent = "Start an AI agent (or run the demo) and it will show up here automatically.";
-  } else if (st.active) {
-    dot.classList.add("on"); statusText.textContent = "Protected";
-    headline.textContent = "Monitoring active";
-    subline.textContent = "Session " + st.session.id + " \u00b7 " + (st.session.project || "device");
-  } else {
-    statusText.textContent = "Session finished";
-    headline.textContent = "Session finished";
-    subline.textContent = "Last session " + st.session.id + " \u00b7 " + (st.session.project || "device");
-  }
-  document.getElementById("toggleBtn").textContent = state.paused ? "Resume" : state.stopped ? "Start" : "Pause";
-  document.getElementById("footLeft").textContent =
-    "Local only \u00b7 heuristic detection \u00b7 " + (st.active ? "watching" : "idle");
-
-  const box = document.getElementById("events");
-  box.innerHTML = "";
-  const evs = (st.events || []).slice().reverse().slice(0, 30);
-  if (!evs.length) {
-    box.appendChild(el("div", "empty", st.session ? "No events in this session yet." : "No sessions yet."));
-    return;
-  }
-  for (const ev of evs) {
-    const row = el("div", "ev " + (ev.decision || "info"));
-    row.appendChild(el("span", "t", timeOf(ev.ts)));
-    row.appendChild(el("span", "d", ev.decision || "info"));
-    const txt = el("span", "txt");
-    const b = el("b", "", (ev.type || "") + "  ");
-    txt.appendChild(b);
-    txt.appendChild(document.createTextNode((ev.target || ev.reason || "").slice(0, 200)));
-    row.appendChild(txt);
-    const act = allowControl(ev);
-    if (act) row.appendChild(act);
-    box.appendChild(row);
-  }
+// Lists are drawn again only when they changed, so focus, open rows and scrolling stay.
+function draw(id, key, build) {
+  key = JSON.stringify(key);
+  if (state.drawn[id] === key) return;
+  state.drawn[id] = key;
+  $(id).replaceChildren(...build());
 }
 
 async function api(name, ...args) {
   if (!window.pywebview || !window.pywebview.api) throw new Error("no bridge");
   return await window.pywebview.api[name](...args);
 }
-
-async function refresh() {
-  try { render(await api("get_state")); } catch (e) { /* bridge not ready yet */ }
+async function change(name, id) {
+  let error = "";
+  try { const res = await api(name, id); if (!res.ok) error = res.error || "Could not save this."; }
+  catch (e) { error = "Could not save this."; }
+  await refresh();
+  $("problem").textContent = error;
 }
 
-function wire() {
-  document.getElementById("tabHome").addEventListener("click", () => show(false));
-  document.getElementById("tabSettings").addEventListener("click", () => show(true));
-  document.getElementById("updateBtn").addEventListener("click", () => api("open_download"));
-  document.getElementById("addFolder").addEventListener("click", () => save(api("add_folder")));
-  document.getElementById("siteForm").addEventListener("submit", e => {
-    e.preventDefault();
-    const box = document.getElementById("site");
-    save(api("add_website", box.value));
-    box.value = "";
+/* ---- events ---- */
+const asked = ev => String(ev.reason || "").startsWith("ASKED USER");
+const rulesOf = ev => (ev.detail && ev.detail.rules || []).concat(
+  [...String(ev.reason || "").matchAll(/(?:^|[;-] |: )([a-z_]+): /g)].map(m => m[1])).filter(r => RULES[r]);
+function titleOf(ev) {
+  const d = ev.detail || {}, reason = String(ev.reason || "");
+  const rules = [...new Set(rulesOf(ev))];
+  const hosts = d.allow && d.allow.hosts;
+  if (hosts && hosts.length) return "Contacts " + hosts.join(", ");
+  if (rules.length) return RULES[rules[0]] + (rules.length > 1 ? ", and more" : "");
+  if (ev.type === "command") return { read: "Reads a file", write: "Writes a file", edit: "Changes a file", webfetch: "Opens a web page" }[d.tool] || "Runs a command";
+  if (ev.type === "agent") return program(d.name) + " started";
+  if (ev.type === "agent_exit") return program(String(ev.target).split(" (")[0]) + " closed";
+  if (ev.type === "process") return "Started " + (d.name || "a program");
+  if (ev.type === "network") return (d.name ? d.name + " connected" : "Connection");
+  return reason || ev.type;
+}
+function whenOf(ts) {
+  const s = String(ts || ""), d = new Date(s);
+  if (isNaN(d)) return { text: s.slice(11, 16), long: false };
+  const today = d.toDateString() === new Date().toDateString();
+  return { text: (today ? "" : d.toLocaleDateString("en-GB", { day: "numeric", month: "short" }) + " ") + s.slice(11, 16), long: !today };
+}
+function isAllowed(option) {
+  const ids = state.allowed.map(a => a.id);
+  return ids.includes(option.id) || (option.hosts || []).length > 0 && option.hosts.every(h => ids.includes(h));
+}
+function confirmAllow(ev, option) {
+  const box = $("ask"), hosts = option.hosts;
+  $("askTitle").textContent = hosts ? "Allow this website for all agents?" : "Always allow exactly this?";
+  $("askWhat").textContent = hosts ? hosts.join("\n") : ev.target || "";
+  $("askWhy").textContent = hosts ? "Agents can then contact it without asking. You can remove it again under “Allowed by you” on the Overview page."
+    : titleOf(ev) + ". Only this exact action is allowed, nothing similar. You can remove it again under “Allowed by you” on the Overview page.";
+  box.returnValue = "";
+  box.onclose = () => { if (box.returnValue === "yes") change("allow", option.id); };
+  box.showModal();
+}
+function eventRow(ev, open) {
+  const row = el("div", "ev " + (ev.decision || "info")), when = whenOf(ev.ts), d = el("details"), s = el("summary"), what = el("div", "what");
+  const t = el("time", when.long ? "long" : "", when.text);
+  t.title = ev.ts || "";
+  const tag = ev.decision === "blocked" ? "Blocked" : asked(ev) ? "Asked you" : "";
+  if (tag) what.append(el("span", "tag", tag));
+  what.append(el("strong", "", titleOf(ev)));
+  s.append(what);
+  if (ev.target) s.append(el("code", "", ev.target));
+  d.append(s, el("p", "why", ev.reason || ""));
+  d.open = open;
+  d.dataset.key = ev.hash || ev.ts + ev.target;
+  row.append(t, d);
+  const option = ev.detail && ev.detail.allow;  // blocked, or you are asked each time
+  if (option) row.append(isAllowed(option) ? el("span", "done", "Allowed") : button("Allow", "act", () => confirmAllow(ev, option)));
+  return row;
+}
+function drawEvents(id, list, empty) {
+  const ids = state.allowed.map(a => a.id);
+  draw(id, [list.map(e => e.hash || e.ts + e.target), ids, empty, new Date().toDateString()], () => {
+    const open = new Set([...$(id).querySelectorAll("details[open]")].map(d => d.dataset.key));
+    return list.length ? list.map(e => eventRow(e, open.has(e.hash || e.ts + e.target))) : [el("p", "empty", empty)];
   });
-  document.getElementById("refreshBtn").addEventListener("click", refresh);
-  document.getElementById("toggleBtn").addEventListener("click", async () => {
+}
+const FILTERS = {
+  main: e => e.type === "command" || e.type === "agent" || e.type === "agent_exit" || e.decision === "blocked",
+  blocked: e => e.decision === "blocked", alert: e => e.decision === "alert", allowed: e => e.decision === "allowed", all: () => true,
+};
+function drawActivity() {
+  const q = $("search").value.trim().toLowerCase();
+  const list = state.events.filter(FILTERS[state.filter]).filter(e => !q ||
+    [e.target, e.reason, titleOf(e)].join(" ").toLowerCase().includes(q)).slice(0, 200);
+  drawEvents("events", list, q ? "Nothing here matches \u201c" + $("search").value.trim() + "\u201d." : "Nothing of this kind yet.");
+  for (const c of document.querySelectorAll("#filters .chip")) c.setAttribute("aria-pressed", String(c.dataset.filter === state.filter));
+}
+
+/* ---- overview ---- */
+function drawAgents(running) {
+  const names = [...new Set(running.map(a => program(a.name)))];
+  const known = state.agents.map(a => ({ title: a.title, hook: a.on, on: names.includes(a.title) }));
+  const rest = names.filter(n => !known.some(k => k.title === n)).map(n => ({ title: n, hook: false, on: true }));
+  const list = known.concat(rest).sort((a, b) => b.on - a.on);
+  draw("agentList", list, () => list.length ? list.map(a => {
+    const row = el("div", "line"), text = el("span", "", a.title);
+    text.append(el("small", "", (a.on ? "Running. " : "") + (a.hook ? "Checked before it acts" : "Watched while it runs")));
+    row.append(el("i", "live" + (a.on ? " on" : "")), text);
+    return row;
+  }) : [el("p", "empty", "No AI agent found yet. New ones are added by themselves.")]);
+  return names;
+}
+function drawAllowed() {
+  $("allowedCard").hidden = !state.allowed.length;
+  draw("allowed", state.allowed, () => state.allowed.map(a => {
+    const row = el("div", "line");
+    row.append(el("span", "", a.text.slice(0, 160)), button("Remove", "", () => change("remove_allowed", a.id)));
+    return row;
+  }));
+}
+function mode(name, headline, subline, action) {
+  document.body.className = name;
+  if ($("headline").textContent !== headline) $("headline").textContent = headline;  // read aloud only when it changes
+  if ($("subline").textContent !== subline) $("subline").textContent = subline;
+  $("toggleBtn").hidden = !action;
+  $("toggleBtn").textContent = action;
+}
+function join(names) {
+  return names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
+}
+function render(r) {
+  const st = r.state || {}, c = st.counts || {};
+  $("update").hidden = !r.update;
+  $("updateText").textContent = "AgentGuard " + (r.update || "") + " is available.";
+  $("version").textContent = "Version " + (r.version || "");
+  state.allowed = r.allowed || [];
+  state.paused = !!r.paused;
+  state.stopped = !r.guard && !st.active;
+  const running = drawAgents(st.active ? st.agents || [] : []);
+  drawAllowed();
+  $("s-blocked").textContent = c.blocked || 0;
+  $("s-alerts").textContent = c.alert || 0;
+  $("s-allowed").textContent = c.allowed || 0;
+  $("c-blocked").classList.toggle("has-blocked", c.blocked > 0);
+
+  if (state.stopped) mode("stopped", "AgentGuard is not running", "AI agents are not being checked.", "Start");
+  else if (state.paused) mode("paused", "Paused", "AI agents are not being checked until you resume.", "Resume");
+  else if (st.active) mode("on", "AgentGuard is on", running.length ? "Watching " + join(running) + " since " + whenOf(st.session.started).text
+    : "Waiting for an AI agent to start", "Pause");
+  else mode("idle", "Nothing to show yet", "Start an AI agent and it appears here by itself.", "");
+
+  const seen = new Set();
+  state.events = (st.important || []).concat(st.events || []).filter(e => {
+    const key = e.hash || e.ts + e.type + e.target;
+    return !seen.has(key) && seen.add(key);
+  }).map((e, i) => [e, i]).sort((a, b) => String(b[0].ts).localeCompare(String(a[0].ts)) || b[1] - a[1]).map(x => x[0]);
+  drawEvents("attention", state.events.filter(e => e.decision === "blocked" || asked(e)).slice(0, 30),
+    "Nothing was blocked in this session.");
+  if (!$("activityPage").hidden) drawActivity();
+}
+
+/* ---- settings ---- */
+function toggle(text, hint, on, onChange) {
+  const l = el("label", "switch"), s = el("span", "", text), i = el("input");
+  if (hint) s.append(el("small", "", hint));
+  i.type = "checkbox"; i.checked = on;
+  i.setAttribute("role", "switch");
+  i.addEventListener("change", () => save(onChange(i.checked)));
+  l.append(s, i);
+  return l;
+}
+async function save(promise) {
+  const mine = state.saves = (state.saves || 0) + 1;
+  let error = "";
+  state.error = "";
+  try { const res = await promise; if (res && res.ok === false) error = res.error; }
+  catch (e) { error = "Could not save this setting."; }
+  if (mine === state.saves) state.error = error;  // an older, slower save must not clear a newer error
+  await loadSettings();
+  if (state.error) $("settingsError").scrollIntoView({ block: "center" });
+}
+async function loadSettings() {
+  const s = await api("get_settings");
+  state.agents = s.agents;
+  $("settingsError").textContent = state.error || s.error;
+  const focus = document.activeElement && document.activeElement.closest("#agents,#options");
+  const at = focus ? [focus.id, [...focus.querySelectorAll("input")].indexOf(document.activeElement)] : null;
+  draw("agents", s.agents, () => s.agents.map(a => toggle(a.title, a.on ? a.note : "", a.on, on => api("set_agent", a.id, on))));
+  draw("options", [s.outside, s.notify, s.update_check], () => [
+    toggle("Let agents write outside the project folder without asking", "", s.outside, on => api("set_option", "outside", on)),
+    toggle("Show a Windows notification when something is blocked", "", s.notify, on => api("set_option", "notify", on)),
+    toggle("Check once a day for a new version", "Asks github.com", s.update_check, on => api("set_option", "update_check", on))]);
+  draw("folders", s.folders, () => s.folders.length ? s.folders.map(f => {
+    const row = el("div", "line");
+    row.append(el("span", "", f), button("Remove", "", () => save(api("remove_folder", f))));
+    return row;
+  }) : [el("p", "empty", "No folder added yet.")]);
+  if (at && at[1] >= 0) { const i = $(at[0]).querySelectorAll("input")[at[1]]; if (i) i.focus(); }
+}
+
+/* ---- reports ---- */
+function inline(node, text) {
+  for (const part of text.split(/(`[^`]*`|\*\*[^*]*\*\*)/)) {
+    if (/^`.*`$/.test(part)) node.append(el("code", "", part.slice(1, -1)));
+    else if (/^\*\*.*\*\*$/.test(part)) node.append(el("b", "", part.slice(2, -2)));
+    else node.append(part);
+  }
+  return node;
+}
+function report(md) {
+  return md.split("\n").filter(l => l.trim() && !l.startsWith("# ")).map(l => {
+    if (l.startsWith("## ")) return el("h3", "", l.slice(3));
+    const item = /^\s*- (.*)$/.exec(l);
+    return inline(el("p", item ? "li" : ""), item ? "\u2022 " + item[1] : l.replace(/^_(.*)_$/, "$1"));
+  });
+}
+
+function show(page) {
+  for (const p of PAGES) {
+    $(p + "Page").hidden = p !== page;
+    const tab = document.querySelector("nav [data-page=" + p + "]");
+    if (p === page) tab.setAttribute("aria-current", "page"); else tab.removeAttribute("aria-current");
+  }
+  document.querySelector("main").scrollTop = 0;
+  if (page === "activity") drawActivity();
+  if (page === "settings") loadSettings();
+}
+let busy = false;
+async function refresh() {
+  if (busy) return;
+  busy = true;
+  try { render(await api("get_state")); } catch (e) { /* bridge not ready yet */ }
+  busy = false;
+}
+function wire() {
+  for (const b of document.querySelectorAll("nav button")) b.addEventListener("click", () => show(b.dataset.page));
+  for (const b of document.querySelectorAll(".counts button")) b.addEventListener("click", () => { state.filter = b.dataset.filter; show("activity"); });
+  for (const b of document.querySelectorAll("#filters .chip")) b.addEventListener("click", () => { state.filter = b.dataset.filter; drawActivity(); });
+  $("search").addEventListener("input", drawActivity);
+  $("updateBtn").addEventListener("click", () => api("open_download"));
+  $("addFolder").addEventListener("click", () => save(api("add_folder")));
+  $("siteForm").addEventListener("submit", e => {
+    e.preventDefault();
+    save(api("add_website", $("site").value));
+    $("site").value = "";
+  });
+  $("toggleBtn").addEventListener("click", async () => {
     try { await api(state.stopped ? "start" : state.paused ? "resume" : "pause"); await refresh(); } catch (e) {}
   });
-  document.getElementById("scanBtn").addEventListener("click", async () => {
-    const btn = document.getElementById("scanBtn");
-    btn.disabled = true; btn.textContent = "Scanning\u2026";
+  $("scanBtn").addEventListener("click", async () => {
+    $("scanBtn").disabled = true;
+    $("scanNote").textContent = "Scanning\u2026";
     try {
       const res = await api("scan_now");
-      document.getElementById("ctrlNote").textContent = res && res.ok
-        ? "Scan complete \u00b7 " + res.findings + " finding(s) in " + res.files + " file(s)."
-        : "Scan: " + (res && res.error || "could not run");
-      await refresh();
-    } catch (e) {}
-    btn.disabled = false; btn.textContent = "Run scan now";
+      $("scanNote").textContent = res && res.ok
+        ? (res.findings ? res.findings + " things to check" : "Nothing found") + " in " + res.files + " files."
+        : /no project/.test(res && res.error || "") ? "There is no project to scan yet. Start one with \u201cag run --project FOLDER -- claude\u201d."
+        : "The scan could not run: " + (res && res.error || "unknown error");
+    } catch (e) { $("scanNote").textContent = "The scan could not run."; }
+    $("scanBtn").disabled = false;
   });
-  document.getElementById("trustBtn").addEventListener("click", async () => {
+  $("trustBtn").addEventListener("click", async () => {
     try {
       const md = await api("trust_report");
-      document.getElementById("trustText").textContent = md || "No report yet.";
-      document.getElementById("trustPanel").style.display = "block";
-      document.getElementById("trustPanel").scrollIntoView({ behavior: "smooth" });
-    } catch (e) {}
+      $("trustText").hidden = !md;
+      $("trustNote").hidden = !!md;
+      if (md) { $("trustText").replaceChildren(...report(md)); $("trustBtn").textContent = "Refresh"; }
+      else $("trustNote").textContent = "There is no session to report on yet.";
+    } catch (e) { $("trustNote").textContent = "The report could not be made."; }
   });
-  document.getElementById("closeTrust").addEventListener("click", () => {
-    document.getElementById("trustPanel").style.display = "none";
-  });
-  refresh();
+  loadSettings().catch(() => {}).then(refresh);
   setInterval(refresh, 1500);
+  setInterval(() => { if ($("settingsPage").hidden) loadSettings().catch(() => {}); }, 30000);
 }
-
-window.addEventListener("pywebviewready", () => { wire(); });
+window.addEventListener("pywebviewready", wire);
 </script>
 </body>
 </html>

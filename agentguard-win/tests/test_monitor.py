@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from agwin import events, monitor, netinfo, semgrep_adapter, state, tools, trust
+from agwin import app, events, monitor, netinfo, semgrep_adapter, state, tools, trust
 from agwin.events import EventLog, read_session_events, verify_chain
 from agwin.monitor import connection_note
 from agwin.policy import default_policy
@@ -308,6 +308,29 @@ class LogTests(unittest.TestCase):
             for path in (log.session_file, log.global_file):
                 self.assertEqual([e["target"] for e in events.read_events(path)], ["1", "2", "2"])
                 self.assertTrue(verify_chain(path)[0])
+
+
+class AppStateTests(unittest.TestCase):
+    def test_the_window_keeps_old_blocks_and_knows_the_running_agents(self):
+        with tmpdir() as td:
+            home = state.ensure_dirs(td / "state")
+            log = EventLog(home, "s")
+            state.write_json(state.session_file(home, "s"), {"id": "s", "status": "running", "pid": os.getpid()})
+            for pid, name in ((5, "claude.exe"), (6, "codex.exe")):
+                log.emit("agent", target="%s (pid %d)" % (name, pid), name=name, pid=pid)
+            log.emit("command", target="old", decision="blocked", reason="BLOCKED - x")
+            log.emit("agent_exit", target="codex.exe (pid 6)")
+            for i in range(520):
+                log.emit("process", target=str(i))
+            api = app.Api(home)
+            with mock.patch.object(api, "_sid", return_value="s"):
+                st = api.get_state()["state"]
+                self.assertEqual([e["target"] for e in st["important"]], ["old"])
+                self.assertEqual(st["agents"], [{"name": "claude.exe", "pid": 5}])
+                self.assertEqual(len(st["events"]), 300)
+                self.assertIn("Blocked actions: **1**", api.trust_report())
+                log.emit("command", target="new", decision="blocked", reason="BLOCKED - x")
+                self.assertIn("Blocked actions: **2**", api.trust_report())  # not an old copy
 
 
 class TrustTests(unittest.TestCase):
