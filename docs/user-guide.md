@@ -36,7 +36,8 @@ AgentGuard now runs in the background and starts by itself with Windows.
    strongest protection. "Watched while it runs" means a dangerous command is ended just after
    it starts.
 3. Click **Settings > Show a test alert**. A blue alert appears in the bottom right corner.
-4. For a real test, ask your agent: `Read the file test.env`. It should be blocked.
+4. For a real test, ask your agent: `Read the file .env`. It should be blocked, even when there is
+   no such file.
 
 ## Every day
 
