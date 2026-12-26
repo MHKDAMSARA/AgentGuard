@@ -69,11 +69,12 @@ if IS_WINDOWS:
     _ntdll.NtQueryInformationProcess.restype = wt.LONG
     _kernel32.GetProcessTimes.argtypes = [wt.HANDLE] + [ctypes.POINTER(wt.FILETIME)] * 4
     _kernel32.GetProcessTimes.restype = wt.BOOL
+    _kernel32.GetSystemTimeAsFileTime.argtypes = [ctypes.POINTER(wt.FILETIME)]
+    _kernel32.GetSystemTimeAsFileTime.restype = None
+    _kernel32.QueryFullProcessImageNameW.argtypes = [wt.HANDLE, wt.DWORD, wt.LPWSTR, ctypes.POINTER(wt.DWORD)]
+    _kernel32.QueryFullProcessImageNameW.restype = wt.BOOL
     _kernel32.TerminateProcess.argtypes = [wt.HANDLE, wt.UINT]
     _kernel32.TerminateProcess.restype = wt.BOOL
-
-
-_started: dict[tuple, int] = {}  # (pid, ppid, name) -> creation time, 0 when not readable
 
 
 def _creation_time(pid: int) -> int:
@@ -92,14 +93,11 @@ def _creation_time(pid: int) -> int:
 def _drop_false_parents(procs: list[dict]) -> None:
     """Windows gives the number of an ended process to a new one. A "parent" that is younger
     than its child is such a newcomer; without this check its tree would include, and
-    terminate_tree would end, programs that have nothing to do with it."""
-    global _started
-    now = {}
+    terminate_tree would end, programs that have nothing to do with it.
+    Also adds "started" (0 when not readable): number and start time together name a process."""
     for p in procs:
-        key = (p["pid"], p["ppid"], p["name"])
-        now[key] = _started.get(key) or _creation_time(p["pid"])
-    _started = now
-    times = {pid: t for (pid, _ppid, _name), t in now.items()}
+        p["started"] = _creation_time(p["pid"])
+    times = {p["pid"]: p["started"] for p in procs}
     for p in procs:
         parent, own = times.get(p["ppid"], 0), times.get(p["pid"], 0)
         if parent and own and parent > own:
@@ -107,7 +105,10 @@ def _drop_false_parents(procs: list[dict]) -> None:
 
 
 def iter_processes() -> list[dict]:
-    """List all processes: [{pid, ppid, name}] (no command lines). ppid is 0 when the parent is gone."""
+    """List all processes: [{pid, ppid, name, started}] (no command lines).
+
+    ppid can be the number of a parent that has ended; it is 0 when that number was given
+    to another process since."""
     if not IS_WINDOWS:
         raise RuntimeError("winproc is Windows-only")
     snap = _kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
@@ -127,6 +128,26 @@ def iter_processes() -> list[dict]:
         _kernel32.CloseHandle(snap)
     _drop_false_parents(out)
     return out
+
+
+def now() -> int:
+    """The current time in the unit of "started"."""
+    t = wt.FILETIME()
+    _kernel32.GetSystemTimeAsFileTime(ctypes.byref(t))
+    return (t.dwHighDateTime << 32) | t.dwLowDateTime
+
+
+def image_path(pid: int) -> str:
+    """Full path of the program file, "" when not readable."""
+    h = _kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
+    if not h:
+        return ""
+    try:
+        size = wt.DWORD(32768)
+        buf = ctypes.create_unicode_buffer(size.value)
+        return buf.value if _kernel32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)) else ""
+    finally:
+        _kernel32.CloseHandle(h)
 
 
 def terminate_tree(root_pid: int) -> int:

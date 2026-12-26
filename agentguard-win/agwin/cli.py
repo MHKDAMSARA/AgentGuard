@@ -456,6 +456,8 @@ def cmd_tray(argv: list[str]) -> int:
     import os
     import subprocess
 
+    from . import tools
+
     p = argparse.ArgumentParser(prog="ag tray", description="Tray icon helper (pause/resume, dashboard)")
     p.parse_args(argv)
     script = Path(__file__).resolve().parent / "tray.ps1"
@@ -468,7 +470,7 @@ def cmd_tray(argv: list[str]) -> int:
              | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
     try:
         subprocess.Popen(
-            ["powershell", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass",
+            [tools.system("powershell"), "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass",
              "-File", str(script)],
             env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL, creationflags=flags, close_fds=True,

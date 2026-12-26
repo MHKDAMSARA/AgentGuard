@@ -2,7 +2,7 @@
 
 * process watcher - follows the agent's process tree and logs new child commands
 * file watcher    - logs created / modified / deleted files in the project
-* network watcher - logs TCP connections owned by the agent's process tree
+* network watcher - logs TCP and UDP connections owned by the agent's process tree
 
 Nothing here blocks anything. Enforcement is the Gate (see gateway.py); the
 monitor is the "what did the agent actually do" layer and works even for
@@ -12,12 +12,11 @@ from __future__ import annotations
 
 import os
 import re
-import subprocess
 import threading
 import time
 from pathlib import Path
 
-from . import procs, reviews, rules
+from . import detect, netinfo, procs, reviews, rules, tools
 from .events import EventLog
 
 IGNORE_DIRS = {
@@ -64,16 +63,53 @@ def file_kind(rel: str) -> str:
         return "info"
 
 
-ORDINARY_PORTS = {"53", "80", "443"}  # DNS and web: every agent uses these all the time
+WEB_PORTS = {("TCP", 80), ("TCP", 443), ("UDP", 443)}  # UDP 443 is HTTP/3
+# These run any script, so sharing the agent's program file says nothing about them.
+INTERPRETER_RE = re.compile(r"(?i)^(?:node|bun|deno|pythonw?[\d.]*|py|ruby|perl|java|javaw|powershell|pwsh|cmd|bash|sh|wsl)(?:\.exe)?$")
+BROWSER_RE = re.compile(r"(?i)^[a-z]:\\Program Files(?: \(x86\))?\\.+\\(?:chrome|msedge|msedgewebview2|firefox|brave|opera|vivaldi)\.exe$")
+UNKNOWN_WEB = "Web connection to an address that is not an allowed website (%s, detection only)"
 
 
-def connection_note(host: str, port: str, proto: str) -> tuple:
-    """(decision, reason) for one observed connection. Nothing is blocked here."""
-    if host == "::1" or host.startswith("127."):
+def connection_note(ip, port: int, proto: str, own_program=False, allowed=lambda ip: False, dns=()) -> tuple:
+    """(decision, reason) for one observed connection. Nothing is blocked here.
+
+    own_program: the agent, the editor or an installed browser, which talk to many addresses.
+    A script or tool they start is expected to use the allowed websites only.
+    """
+    if ip.is_loopback:
         return "info", "Loopback %s connection observed" % proto
-    if port in ORDINARY_PORTS:
-        return "info", "Ordinary web or DNS connection observed (%s)" % proto
+    if port == 53:
+        if ip in dns:
+            return "info", "DNS request to this PC's own server observed (%s)" % proto
+        return "alert", "Connection on the DNS port to a server this PC does not use (%s, detection only)" % proto
+    if (proto, port) in WEB_PORTS:
+        if own_program:
+            return "info", "Web connection of the agent, editor or browser observed (%s)" % proto
+        if allowed(ip):
+            return "info", "Web connection to an allowed website observed (%s)" % proto
+        return "alert", UNKNOWN_WEB % proto
     return "alert", "External %s connection on an unusual port (detection only)" % proto
+
+
+# Settings folders of the editors, by program file name
+EDITOR_DATA = {"code.exe": "Code", "cursor.exe": "Cursor", "windsurf.exe": "Windsurf"}
+
+
+def editor_upkeep(program: str, cmd: str, parent_program: str) -> bool:
+    """An editor that gives files in its own data folder their inherited permissions back.
+
+    VS Code does this when it starts. Only this one form: no other option, no other folder,
+    started by the editor itself and not through a shell.
+    """
+    argv = detect.split_cmdline(cmd)
+    data = EDITOR_DATA.get(os.path.basename(parent_program).lower())
+    base = os.environ.get("APPDATA")
+    if not data or not base or len(argv) != 3 or argv[2].lower() != "/reset":
+        return False
+    if os.path.normcase(program) != os.path.normcase(tools.system("icacls")) or not os.path.isabs(argv[1]):
+        return False
+    folder = os.path.normcase(os.path.realpath(os.path.join(base, data)))
+    return os.path.normcase(os.path.realpath(argv[1])).startswith(folder + os.sep)
 
 
 class Monitor:
@@ -92,8 +128,16 @@ class Monitor:
         self._lock = threading.Lock()
         self._threads: list[threading.Thread] = []
         self._roots: set[int] = set()
-        self._descendants: set[int] = set()
-        self._known: set[int] = set()
+        # Every process of the agent's tree, by (pid, start time), because Windows reuses pids:
+        # {pid, ppid, parent (key), role, cmd}. An ended one stays while a child still needs it.
+        self._nodes: dict[tuple, dict] = {}
+        self._root_keys: dict[int, tuple] = {}
+        self._descendants: dict[int, tuple] = {}  # running ones: pid -> key
+        self._known: set[tuple] = set()  # already checked against the rules
+        self._own_programs: set[str] = set()  # program files of the watched agents and editors
+        self._websites = netinfo.AllowedAddresses()
+        self._told_web: set[tuple] = set()
+        self._net_told: set[str] = set()
         self._file_state: dict[str, tuple[int, int]] | None = None
         self._seen_net: set[tuple] = set()
         # enforcement mode polls faster so a matching shell is killed sooner
@@ -104,7 +148,7 @@ class Monitor:
         self._job = None  # aslogon.UserProcess when the agent runs as another user
         self._agent_seen = False
         self._editors: set[int] = set()
-        self._user_allowed: set[int] = set()  # shells running a command you allowed
+        self._user_allowed: set[tuple] = set()  # shells running a command you allowed
 
     def control(self, job) -> None:
         """Follow and enforce through a job the guard owns, not only the parent chain."""
@@ -117,7 +161,6 @@ class Monitor:
             self._roots = {int(x) for x in agent_pid}
         else:
             self._roots = {int(agent_pid)}
-        self._known = set(self._roots)  # the roots themselves are not "children"
         self._file_state = scan_tree(self.project) if self.project is not None else None
         self._threads = [
             threading.Thread(target=self._proc_loop, name="ag-proc", daemon=True),
@@ -141,12 +184,13 @@ class Monitor:
             if editor:
                 self._editors.add(pid)
             self._roots.add(pid)
-            self._known.add(pid)
+            self._root_keys.pop(pid, None)
 
     def remove_root(self, pid: int) -> None:
         with self._lock:
             self._roots.discard(int(pid))
             self._editors.discard(int(pid))
+            self._root_keys.pop(int(pid), None)
 
     def stop(self) -> None:
         self._stop.set()
@@ -156,6 +200,7 @@ class Monitor:
             self._file_poll()
         except Exception:
             pass
+        self.log.flush()
         self.started = False
 
     # -- process tree ------------------------------------------------------
@@ -172,9 +217,10 @@ class Monitor:
         pid = by_pid.get(pid, {}).get("ppid")
         while pid in by_pid and pid not in stop and pid not in seen:
             seen.add(pid)
-            cmd = procs.get_cmdline(pid) or ""
-            if pid in self._user_allowed or reviews.match_shell(cmd)[1] or rules.action_id(cmd) in ids:
-                self._user_allowed.add(pid)
+            cmd = by_pid[pid].get("cmd") or procs.get_cmdline(pid) or ""
+            key = (pid, by_pid[pid].get("started", 0))
+            if key in self._user_allowed or reviews.match_shell(cmd)[1] or rules.action_id(cmd) in ids:
+                self._user_allowed.add(key)
                 return True
             pid = by_pid[pid].get("ppid")
         return False
@@ -189,45 +235,100 @@ class Monitor:
                 pass
             self._stop.wait(self._proc_interval)
 
+    def _follow(self, proc_list: list[dict], roots: set[int], editors: set[int]) -> dict[int, tuple]:
+        """Update the tree. A process stays in it until it ends, also when its parent is gone."""
+        now = procs.now()
+        keys = {p["pid"]: (p["pid"], p.get("started") or 0) for p in proc_list}
+        by_pid = {p["pid"]: p for p in proc_list}
+        children: dict[int, list[dict]] = {}
+        for p in proc_list:
+            children.setdefault(p["ppid"], []).append(p)
+        nodes = self._nodes
+        for pid in roots & set(keys):
+            if self._root_keys.setdefault(pid, keys[pid]) != keys[pid]:
+                continue  # the agent has ended and something else got its number
+            node = nodes.setdefault(keys[pid], {"pid": pid, "ppid": by_pid[pid]["ppid"], "parent": None, "cmd": ""})
+            role = "editor" if pid in editors else "agent"
+            if node.get("role") != role:
+                node["role"] = role
+                path = procs.image_path(pid)
+                if path and not INTERPRETER_RE.match(os.path.basename(path)):
+                    self._own_programs.add(path.lower())
+        stack = list(nodes)
+        while stack:
+            key = stack.pop()
+            running = keys.get(key[0]) == key
+            if not running:
+                gone = nodes[key].setdefault("gone", now)
+            if not running and key[0] in keys:
+                continue  # its number belongs to another process now
+            for p in children.get(key[0], []):
+                if p["pid"] == os.getpid():
+                    continue  # started again by a hook: the guard and its helpers are not the agent
+                if not running and (p.get("started") or 0) > gone:
+                    continue  # its number was used by yet another process in between
+                child = keys[p["pid"]]
+                if child == key:
+                    continue
+                if child not in nodes:
+                    nodes[child] = {"pid": p["pid"], "ppid": key[0], "parent": key, "cmd": ""}
+                    stack.append(child)
+                elif nodes[child]["parent"] is None and nodes[child].get("role") is None:
+                    nodes[child]["parent"] = key
+        if self._job is not None:
+            for pid in self._job.pids():
+                if pid in keys:
+                    nodes.setdefault(keys[pid], {"pid": pid, "ppid": by_pid[pid]["ppid"], "parent": None, "cmd": ""})
+        live = {key[0]: key for key in nodes if keys.get(key[0]) == key}
+        keep = set()
+        for key in live.values():
+            while key in nodes and key not in keep:
+                keep.add(key)
+                key = nodes[key]["parent"]
+        for key in set(nodes) - keep:
+            del nodes[key]
+        return live
+
+    def _is_agents(self, key) -> bool:
+        """Started by an agent, and not only by an editor (where it may be your own work)."""
+        seen = set()
+        while key in self._nodes and key not in seen:
+            seen.add(key)
+            role = self._nodes[key].get("role")
+            if role:
+                return role == "agent"
+            key = self._nodes[key]["parent"]
+        return False
+
     def _proc_poll(self) -> None:
         with self._lock:
             roots = set(self._roots)
             editors = set(self._editors)
-        if not roots:
+        if not roots and not self._nodes:
             return
         proc_list = procs.iter_processes()
+        if not proc_list:
+            return  # the list could not be read; an empty one would forget the whole tree
+        live = self._follow(proc_list, roots, editors)
         by_pid = {p["pid"]: p for p in proc_list}
-        children: dict[int, list[int]] = {}
-        for p in proc_list:
-            children.setdefault(p["ppid"], []).append(p["pid"])
-
-        def tree(start: set[int]) -> set[int]:
-            found, stack = set(start), list(start)
-            while stack:
-                for c in children.get(stack.pop(), []):
-                    if c not in found:
-                        found.add(c)
-                        stack.append(c)
-            return found
-
-        desc = tree(roots)
-        agent_tree = tree(roots - editors) if editors else set(desc)
-        if self._job is not None:
-            desc |= self._job.pids()
         with self._lock:
-            self._descendants = set(desc)
+            self._descendants = dict(live)
+        running = set(live.values())
+        self._known &= running
+        self._user_allowed &= set(self._nodes)
+        self._known |= {k for k in running if self._nodes[k].get("role")}  # agents are not "children"
 
-        new = desc - self._known
+        new = running - self._known
         # direct children first, so the agent is recognised before what it starts
-        for pid in sorted(new, key=lambda x: (by_pid.get(x, {}).get("ppid") not in roots, x)):
-            p = by_pid.get(pid)
-            if not p:
-                continue
+        for key in sorted(new, key=lambda k: (self._nodes[k]["ppid"] not in roots, k)):
+            pid = key[0]
+            p = by_pid[pid]
             name = p.get("name") or ""
-            self._known.add(pid)
+            self._known.add(key)
             if name.lower() == "conhost.exe":
                 continue
             cmd = procs.get_cmdline(pid)
+            self._nodes[key]["cmd"] = cmd or ""
             if self._job is not None:
                 # The launcher's first child is the agent itself, which you typed.
                 if not self._agent_seen and p.get("ppid") in roots:
@@ -269,10 +370,18 @@ class Monitor:
             # This works no matter which AI tool (or script) spawned it, but it
             # is best-effort (polling race), not a kernel-level block.
             kill = v.decision == "block" and (
-                pid in agent_tree or self._job is not None
+                self._is_agents(key) or self._job is not None
                 or any(f["rule"] in EDITOR_KILL_RULES for f in v.findings))
             if kill and all(f["rule"] != rules.SELF_PROTECTION for f in v.findings):
-                kill = not self._reviewed(pid, cmd, by_pid, roots)
+                family = {n["pid"]: {"ppid": n["ppid"], "cmd": n["cmd"], "started": k[1]}
+                          for k, n in self._nodes.items() if n["pid"] not in live or k in running}
+                kill = not self._reviewed(pid, cmd, family, roots)
+            parent = procs.image_path(self._nodes[key]["ppid"]) if kill else ""
+            if kill and parent.lower() in self._own_programs and not self._is_agents(key) \
+                    and editor_upkeep(procs.image_path(pid), cmd, parent):
+                self.log.emit("process", target=cmd, decision="info", pid=pid, ppid=p.get("ppid"), name=name,
+                              reason="The editor resets permissions in its own data folder")
+                continue
             if self.enforce and kill:
                 killed = 0
                 try:
@@ -354,73 +463,58 @@ class Monitor:
             return
         while not self._stop.is_set():
             try:
+                self.log.flush()  # events it could not write before
                 self._net_poll()
             except Exception:
                 pass
             self._stop.wait(self._net_interval)
 
     def _net_poll(self) -> None:
-        try:
-            out = subprocess.run(
-                ["netstat", "-ano", "-p", "tcp"], capture_output=True, text=True,
-                timeout=8, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            ).stdout
-        except Exception:
-            return
         with self._lock:
-            desc = set(self._descendants)
-        for line in out.splitlines():
-            parts = line.split()
-            if len(parts) < 5 or parts[0].upper() != "TCP":
+            tree = dict(self._descendants)
+        running = set(tree.values())
+        self._seen_net = {k for k in self._seen_net if k[0] in running}
+        if not tree:
+            return
+        dns = None
+        for proto, read in (("TCP", netinfo.tcp_connections), ("UDP", netinfo.udp_connections)):
+            try:
+                found = read()
+            except Exception as exc:
+                self._net_failed(proto, exc)
                 continue
-            local, remote, state, pid_s = parts[1], parts[2], parts[3], parts[4]
-            if not pid_s.isdigit():
-                continue
-            pid = int(pid_s)
-            if pid not in desc:
-                continue
-            if state.upper() not in ("ESTABLISHED", "SYN_SENT"):
-                continue
-            host, _, port = remote.rpartition(":")
-            host = host.strip("[]")
-            if host in ("0.0.0.0", "::", "*"):
-                continue
-            key = (pid, host, port)
-            if key in self._seen_net:
-                continue
-            self._seen_net.add(key)
-            decision, reason = connection_note(host, port, "TCP")
-            self.log.emit("network", target="%s:%s" % (host, port), decision=decision,
-                          reason=reason, pid=pid, state=state)
+            for pid, ip, port, *state in found:
+                if pid not in tree:
+                    continue
+                key = (tree[pid], proto, ip, port)
+                if key in self._seen_net:
+                    continue
+                if port == 53 and dns is None:
+                    dns = netinfo.dns_servers()
+                self._net_event(key, dns or (), state[0] if state else "")
+                self._seen_net.add(key)
 
-        # UDP endpoints (DNS etc.) - detection only
-        try:
-            out_udp = subprocess.run(
-                ["netstat", "-ano", "-p", "udp"], capture_output=True, text=True,
-                timeout=8, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            ).stdout
-        except Exception:
-            out_udp = ""
-        for line in out_udp.splitlines():
-            parts = line.split()
-            if len(parts) < 4 or parts[0].upper() != "UDP":
-                continue
-            remote, pid_s = parts[2], parts[3]
-            if not pid_s.isdigit():
-                continue
-            pid = int(pid_s)
-            if pid not in desc:
-                continue
-            if remote in ("*:*", "0.0.0.0:0", "[::]:0") or remote.endswith(":0"):
-                continue
-            host, _, port = remote.rpartition(":")
-            host = host.strip("[]")
-            if host in ("0.0.0.0", "::", "*", ""):
-                continue
-            key = ("udp", pid, host, port)
-            if key in self._seen_net:
-                continue
-            self._seen_net.add(key)
-            decision, reason = connection_note(host, port, "UDP")
-            self.log.emit("network", target="%s:%s (udp)" % (host, port),
-                          decision=decision, reason=reason, pid=pid, proto="udp")
+    def _net_failed(self, proto: str, exc: Exception) -> None:
+        """Say once that connections cannot be seen, instead of just showing none."""
+        if proto not in self._net_told:
+            self._net_told.add(proto)
+            self.log.emit("system", target="network monitor", decision="alert",
+                       reason="%s connections cannot be read: %s" % (proto, exc))
+
+    def _net_event(self, key: tuple, dns, state: str) -> None:
+        (pid, _started), proto, ip, port = key
+        path = procs.image_path(pid)
+        own = (path.lower() in self._own_programs or bool(BROWSER_RE.match(path))
+               or bool(self._nodes.get(key[0], {}).get("role")))
+        decision, reason = connection_note(
+            ip, port, proto, own, lambda x: self._websites.contains(x, self.policy.get("allow_hosts", [])), dns)
+        if reason == UNKNOWN_WEB % proto:
+            told = (path.lower() or pid, ip, port)
+            if told in self._told_web:
+                decision, reason = "info", "Again: " + reason
+            self._told_web.add(told)
+        host = "[%s]" % ip if ip.version == 6 else str(ip)
+        extra = {"state": state} if state else {"proto": "udp"}
+        self.log.emit("network", target="%s:%s%s" % (host, port, " (udp)" if proto == "UDP" else ""),
+                   decision=decision, reason=reason, pid=pid,
+                   name=os.path.basename(path), **extra)

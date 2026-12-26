@@ -13,7 +13,7 @@ import re
 import subprocess
 import xml.etree.ElementTree as ET
 
-from . import rules, state
+from . import rules, state, tools
 from .events import EventLog
 
 _CREATE = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -30,7 +30,7 @@ def read_events(minutes: int = 10, max_events: int = 300):
     )
     try:
         r = subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+            [tools.system("powershell"), "-NoProfile", "-NonInteractive", "-Command", script],
             capture_output=True, text=True, timeout=90, creationflags=_CREATE,
         )
     except Exception as exc:

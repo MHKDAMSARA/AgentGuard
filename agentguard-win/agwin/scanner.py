@@ -8,13 +8,13 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-from . import snapshot
+from . import snapshot, tools
 from .events import iso_now
 
 HIGH_ENTROPY_RE = re.compile(r"""["']([A-Za-z0-9+/=_-]{24,})["']""")
@@ -62,8 +62,9 @@ def dependency_checks(project: Path, targets: list[str], deep: bool = False) -> 
         if deep:
             try:
                 r = subprocess.run([sys.executable, "-m", "pip_audit", "--format", "json",
-                                    "-r", str(project / rel)],
-                                   capture_output=True, text=True, timeout=60)
+                                    "-r", str((project / rel).resolve())],
+                                   capture_output=True, text=True, timeout=60,
+                                   cwd=os.path.dirname(sys.executable))  # -m also looks in the current folder
                 data = json.loads(r.stdout) if r.stdout.strip().startswith(("{", "[")) else None
                 if isinstance(data, dict):
                     for d in data.get("dependencies", []) or []:
@@ -90,11 +91,12 @@ def dependency_checks(project: Path, targets: list[str], deep: bool = False) -> 
                                          "excerpt": "%s: %s" % (pkg, ver)})
         except Exception:
             pass
-        if deep and shutil.which("npm"):
+        npm = tools.find("npm", avoid=project) if deep else None
+        if npm:
             try:
-                r = subprocess.run(["npm", "audit", "--json", "--omit=dev"], cwd=str(project),
+                r = subprocess.run([npm, "audit", "--json", "--omit=dev"], cwd=str(project),
                                    capture_output=True, text=True, timeout=90,
-                                   shell=(sys.platform == "win32"))
+                                   env=tools.child_env())
                 data = json.loads(r.stdout or "{}")
                 for name, v in (data.get("vulnerabilities") or {}).items():
                     sev = str(v.get("severity", "")).lower()

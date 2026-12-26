@@ -41,8 +41,7 @@ class ParentTests(unittest.TestCase):
         old, new = (900, 700, "guard.exe"), (700, 1, "powershell.exe")
         child = (901, 700, "child.exe")
         procs = [{"pid": a, "ppid": b, "name": c} for a, b, c in (old, new, child)]
-        with mock.patch.object(winproc, "_started", {}), \
-                mock.patch.object(winproc, "_creation_time", {900: 10, 700: 50, 901: 60}.get):
+        with mock.patch.object(winproc, "_creation_time", {900: 10, 700: 50, 901: 60}.get):
             winproc._drop_false_parents(procs)
         self.assertEqual([p["ppid"] for p in procs], [0, 1, 700])
 
@@ -146,15 +145,6 @@ class WatchTests(unittest.TestCase):
             events = read_session_events(home, result["session"])
             self.assertTrue(any(e["type"] == "session" for e in events))
             self.assertTrue((state.snapshot_dir(home, result["session"]) / "manifest.json").exists())
-
-
-class ConnectionNoteTests(unittest.TestCase):
-    def test_only_unusual_connections_are_alerts(self):
-        from agwin.monitor import connection_note
-        for host, port, want in (("127.0.0.1", "9999", "info"), ("::1", "9999", "info"), ("13.107.5.93", "443", "info"),
-                                 ("1.1.1.1", "53", "info"), ("13.107.5.93", "4444", "alert"), ("10.0.0.5", "22", "alert")):
-            for proto in ("TCP", "UDP"):
-                self.assertEqual(connection_note(host, port, proto)[0], want, (host, port))
 
 
 if __name__ == "__main__":

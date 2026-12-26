@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import threading
+from collections import deque
 from datetime import datetime
 from pathlib import Path
 
@@ -110,6 +111,8 @@ class EventLog:
         self.global_file = state.global_events_file(home)
         self.session_file.parent.mkdir(parents=True, exist_ok=True)
         self.global_file.parent.mkdir(parents=True, exist_ok=True)
+        # events a file could not take yet (locked by a program, disk full)
+        self._waiting = {p: deque(maxlen=1000) for p in (self.session_file, self.global_file)}
 
     def emit(self, type_: str, target: str = "", decision: str = "info",
              reason: str = "", **detail) -> dict:
@@ -125,23 +128,38 @@ class EventLog:
         }
         if detail:
             ev["detail"] = detail
-        last = ev
-        for path in (self.session_file, self.global_file):
-            lock = _lock_for(path)
-            with lock:
-                key = str(path)
-                prev = _CHAIN_HEADS.get(key)
-                if prev is None:
-                    prev = _tail_hash(path)
-                chained = dict(ev)
-                chained["prev"] = prev
-                chained["hash"] = _event_hash(chained)
-                line = json.dumps(chained, ensure_ascii=False) + "\n"
-                with open(path, "a", encoding="utf-8", newline="\n") as f:
-                    f.write(line)
-                _CHAIN_HEADS[key] = chained["hash"]
-                last = chained
+        for path, waiting in self._waiting.items():
+            with _lock_for(path):
+                waiting.append(ev)
+        return self.flush() or ev
+
+    def flush(self) -> dict | None:
+        """Write what is waiting. An event that cannot be written now is kept for the next call."""
+        last = None
+        for path, waiting in self._waiting.items():
+            with _lock_for(path):
+                while waiting:
+                    try:
+                        last = self._write(path, waiting[0])
+                    except OSError:
+                        break
+                    waiting.popleft()
         return last
+
+    @staticmethod
+    def _write(path: Path, ev: dict) -> dict:
+        key = str(path)
+        chained = dict(ev)
+        chained["prev"] = _CHAIN_HEADS.get(key) or _tail_hash(path)
+        chained["hash"] = _event_hash(chained)
+        line = (json.dumps(chained, ensure_ascii=False) + "\n").encode("utf-8", errors="replace")
+        with open(path, "ab", buffering=0) as f:
+            start = f.seek(0, 2)
+            if f.write(line) != len(line):  # disk full: leave no half line behind
+                f.truncate(start)
+                raise OSError("log is full")
+        _CHAIN_HEADS[key] = chained["hash"]
+        return chained
 
 
 def read_events(path: Path | str, limit: int | None = None) -> list[dict]:

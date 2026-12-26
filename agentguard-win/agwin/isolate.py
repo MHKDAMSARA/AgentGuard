@@ -22,6 +22,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from . import tools
+
 USER = "agagent"
 HERE = Path(__file__).resolve().parent.parent
 INSTALL = Path("C:/AgentGuard")
@@ -36,6 +38,8 @@ SKIP_PY = {"__pycache__"}
 
 
 def _run(args, timeout=30):
+    if not os.path.isabs(args[0]):  # a program of Windows itself
+        args = [tools.system(args[0]), *args[1:]]
     try:
         return subprocess.run(args, capture_output=True, text=True, timeout=timeout)
     except Exception:
@@ -143,7 +147,7 @@ def set_access(folder, allow: bool) -> int:
 
 def find_claude() -> Path | None:
     """claude.exe from PATH, the native installer, or the newest VS Code extension."""
-    found = shutil.which("claude.exe")
+    found = tools.find("claude.exe")
     if found:
         return Path(found)
     native = Path.home() / ".local" / "bin" / "claude.exe"

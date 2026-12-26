@@ -424,17 +424,27 @@ was changed in the last 24 hours, so your old build scripts do not ask.
 
 - **Process tree** — polls Win32 process list via `ctypes` (toolhelp + PEB read for the
   full command line) every ~120 ms in enforce mode (~350 ms in monitor-only mode),
-  follows children of the agent pid, runs the same rules on the command line.
+  follows children of the agent pid (also after the shell that started them has ended), runs
+  the same rules on the command line.
+  A shell that starts a background program and ends between two polls was never seen, so that
+  program is not followed; the hook still checks the command before it runs.
   A block-level match is killed (`TerminateProcess` on the process and its descendants)
   and logged as an `enforcement` event with `decision: blocked`; alert-level matches
   are logged on the normal `process` event as `alert`; `--monitor-only` disables the
   kill. A failed kill is logged as an `enforcement` alert.
 - **Project files** — polls the project tree every ~700 ms, logs `file` created /
   modified / deleted events; a sensitive name such as `.env` becomes an `alert`.
-- **Network** — parses `netstat -ano -p tcp` every ~1.2 s for connections owned by a
-  descendant pid; loopback, web and DNS (ports 80, 443, 53) are `info`,
-  an external connection on any other port is an `alert`.
-  (It is not an allowlist check; DNS-level exfil etc. is not covered.)
+- **Network** — every ~1.2 s reads the TCP table of Windows and the UDP rows of `netstat`
+  (IPv4 and IPv6) for processes of the agent's tree. Nothing is blocked here:
+  - `info`: loopback; web traffic (ports 80 and 443) of the agent itself, the editor or an
+    installed browser; web traffic of other programs to an allowed website; DNS to the
+    servers this PC is set up to use.
+  - `alert`: a script or tool that contacts any other web address (once per program and
+    address), port 53 on any other server, and every other external port.
+  - To compare addresses the guard looks up the names of your allowed websites. Many sites
+    share one address at a large provider, so a match is a good sign and not proof. A
+    `*.example.com` entry cannot be looked up. An agent program that can run scripts itself
+    counts as the agent. Data hidden in DNS requests and very short connections are missed.
 
 Two enforcement paths: the **gate** (before a hooked tool call runs) and the
 **process monitor kill** (after a child process is spawned, whichever tool started it).
@@ -527,6 +537,8 @@ agwin/settings.py               app settings + check for a newer version
 agwin/reviews.py                commands the gate has already decided about
 agwin/policy.py                 default policy, validation, allowlist matching
 agwin/winproc.py                Win32 process enumeration + PEB command line + terminate_tree (ctypes)
+agwin/netinfo.py                open connections, DNS servers, addresses of allowed websites
+agwin/tools.py                  full paths of the programs the guard starts
 agwin/monitor.py                process / file / network watchers (+ agent-agnostic kill enforcement)
 agwin/watch.py                  attach the guard to an already-running process (--pid/--name/--auto)
 agwin/guard.py                  always-on auto guard (name detection) + install/uninstall

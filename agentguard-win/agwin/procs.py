@@ -14,6 +14,8 @@ else:
 iter_processes = _impl.iter_processes
 get_cmdline = _impl.get_cmdline
 terminate_tree = _impl.terminate_tree
+now = getattr(_impl, "now", lambda: 0)
+image_path = getattr(_impl, "image_path", lambda pid: "")
 
 # All three providers exist now; keep the flag True so existing guards run everywhere.
 IS_WINDOWS = True

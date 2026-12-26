@@ -7,19 +7,20 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 from pathlib import Path
+
+from . import tools
 
 _SEV = {"ERROR": "high", "WARNING": "medium", "INFO": "low"}
 
 
 def available() -> bool:
-    return shutil.which("semgrep") is not None
+    return tools.find("semgrep") is not None
 
 
 def run_semgrep(project, timeout: int = 120) -> list[dict]:
-    exe = shutil.which("semgrep")
+    exe = tools.find("semgrep", avoid=project)
     if not exe:
         return []
     project = Path(project).resolve()
@@ -28,6 +29,7 @@ def run_semgrep(project, timeout: int = 120) -> list[dict]:
         r = subprocess.run(
             [exe, "--json", "--quiet", "--config", cfg, str(project)],
             capture_output=True, text=True, timeout=timeout, cwd=str(project),
+            env=tools.child_env(),
         )
         data = json.loads(r.stdout or "{}")
     except Exception:

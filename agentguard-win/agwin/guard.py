@@ -203,8 +203,8 @@ def guard_session(home=None, port: int = DEFAULT_PORT, dashboard: bool = True,
             return None
     policy_seen = policy_stamp()
     watched: dict[int, str] = {}
-    seen: set[int] = set()
-    heuristic_seen: set[int] = set()
+    seen: set[tuple] = set()  # (pid, start time): Windows gives old numbers to new processes
+    heuristic_seen: set[tuple] = set()
     detected: list[dict] = []
     try:
         while True:
@@ -241,27 +241,31 @@ def guard_session(home=None, port: int = DEFAULT_PORT, dashboard: bool = True,
                 proc_list = procs.iter_processes()
             except Exception:
                 proc_list = []
+            keys = {int(p["pid"]): (int(p["pid"]), p.get("started") or 0) for p in proc_list}
+            if keys:
+                seen &= set(keys.values())
+                heuristic_seen &= set(keys.values())
             cand = find_candidates(proc_list, names)
             if heuristic:
                 cand_pids = {int(p["pid"]) for p in cand}
                 for p in proc_list:
                     pid = int(p["pid"])
-                    if pid in cand_pids or pid in seen or pid == os.getpid():
+                    if pid in cand_pids or keys[pid] in seen or pid == os.getpid():
                         continue
-                    if pid in heuristic_seen:
+                    if keys[pid] in heuristic_seen:
                         continue
-                    heuristic_seen.add(pid)
+                    heuristic_seen.add(keys[pid])
                     if heuristic_hit(pid):
                         cand.append(p)
             for p in cand:
                 pid = int(p["pid"])
-                if pid in seen or pid == os.getpid():
+                if keys[pid] in seen or pid == os.getpid():
                     continue
                 if is_store_process(pid):
                     # e.g. the Claude desktop app is also named claude.exe
-                    seen.add(pid)
+                    seen.add(keys[pid])
                     continue
-                seen.add(pid)
+                seen.add(keys[pid])
                 nm = p.get("name") or ""
                 editor = nm.lower() in EDITOR_NAMES
                 helper = editor and watched.get(int(p.get("ppid") or 0), "").lower() == nm.lower()

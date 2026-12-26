@@ -169,6 +169,8 @@ def trust_markdown(t: dict) -> str:
         lines.append("")
         for x in t["network"][:40]:
             lines.append("- `%s`" % x)
+        if len(t["network"]) > 40:
+            lines.append("- (+%d more connections - see events.jsonl)" % (len(t["network"]) - 40))
         lines.append("")
     lines.append("_Heuristic report - review the findings by hand before hosting or shipping._")
     lines.append("")

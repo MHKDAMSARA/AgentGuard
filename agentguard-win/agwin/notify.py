@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 import subprocess
 
-from . import state
+from . import state, tools
 
 _CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -33,7 +33,7 @@ def toast(title: str, message: str, timeout: int = 10) -> bool:
         )
         script.write_text(content, encoding="utf-8")
         r = subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+            [tools.system("powershell"), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
              "-File", str(script)],
             capture_output=True, timeout=timeout, creationflags=_CREATE_NO_WINDOW,
         )
@@ -55,7 +55,7 @@ def toast(title: str, message: str, timeout: int = 10) -> bool:
         )
         script.write_text(fallback, encoding="utf-8")
         r2 = subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+            [tools.system("powershell"), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
              "-File", str(script)],
             capture_output=True, timeout=max(timeout, 15), creationflags=_CREATE_NO_WINDOW,
         )
