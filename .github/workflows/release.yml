@@ -1,0 +1,76 @@
+# Every push to main: test and build the Windows installer.
+# A version tag (v1.2.3): also publish it as a GitHub release.
+name: Windows app
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: agentguard-win
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.14"
+      - name: The tag matches the version
+        if: github.ref_type == 'tag'
+        run: |
+          $version = python -c "from agwin.state import VERSION; print(VERSION)"
+          if ("v$version" -ne $env:GITHUB_REF_NAME) { throw "tag $env:GITHUB_REF_NAME, but the app is $version" }
+      - name: Install build tools
+        run: python -m pip install --disable-pip-version-check -r packaging/requirements.txt
+      - name: Test
+        run: |
+          python -X utf8 -m unittest discover -s tests 2>&1 | Tee-Object -FilePath test.log
+          $code = $LASTEXITCODE
+          Get-Content test.log | Select-String '^(FAIL|ERROR): |^\w*(Error|Exception): ' | Select-Object -First 9 |
+            ForEach-Object { "::error::$($_.Line)" }
+          exit $code
+      - name: Build
+        run: ./packaging/build.ps1
+      - name: Check the built program
+        run: python -X utf8 packaging/check_exe.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: installer
+          path: agentguard-win/dist/AgentGuardSetup.exe
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: installer
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          {
+            echo "Download **AgentGuardSetup.exe** below and open it. No administrator rights needed."
+            echo
+            echo "The file is not code-signed yet, so Windows may show an \"Unknown publisher\" warning."
+            echo
+            echo "SHA-256: \`$(sha256sum AgentGuardSetup.exe | cut -d' ' -f1)\`"
+          } > notes.md
+          gh release create "$GITHUB_REF_NAME" AgentGuardSetup.exe --verify-tag --latest \
+            --title "AgentGuard ${GITHUB_REF_NAME#v}" --notes-file notes.md

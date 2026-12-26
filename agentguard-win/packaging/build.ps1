@@ -1,4 +1,4 @@
-# Builds dist\AgentGuardSetup.exe. Needs: pip install pyinstaller pywebview
+# Builds dist\AgentGuardSetup.exe. Needs: pip install -r packaging\requirements.txt
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot)
 foreach ($spec in 'agentguard', 'setup') {
