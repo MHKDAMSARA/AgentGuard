@@ -328,9 +328,9 @@ class AppStateTests(unittest.TestCase):
                 self.assertEqual([e["target"] for e in st["important"]], ["old"])
                 self.assertEqual(st["agents"], [{"name": "claude.exe", "pid": 5}])
                 self.assertEqual(len(st["events"]), 300)
-                self.assertIn("Blocked actions: **1**", api.trust_report())
+                self.assertEqual(api.report()["counts"]["blocked"], 1)
                 log.emit("command", target="new", decision="blocked", reason="BLOCKED - x")
-                self.assertIn("Blocked actions: **2**", api.trust_report())  # not an old copy
+                self.assertEqual(api.report()["counts"]["blocked"], 2)  # not an old copy
 
 
 class TrustTests(unittest.TestCase):

@@ -7,7 +7,7 @@ import sys
 
 from pathlib import Path
 
-from . import alerts, claude_hook, guard, hooks, policy, scanner, settings, state
+from . import alerts, claude_hook, guard, hooks, policy, scanner, settings, state, trust
 from .dashboard import build_state
 from .events import read_session_events, iso_now
 
@@ -91,11 +91,14 @@ class Api:
         host = host.split("://", 1)[-1].split("/", 1)[0].split(":", 1)[0]
         return self._change(hosts=[host]) if host else {"ok": False, "error": "Type a website name first."}
 
-    def add_folder(self):
+    def _pick_folder(self):
         import webview
-        window = webview.windows[0]
-        picked = window.create_file_dialog(getattr(getattr(webview, "FileDialog", None), "FOLDER", 20))
-        return self._folders(add=str(picked[0])) if picked else {"ok": True}
+        picked = webview.windows[0].create_file_dialog(getattr(getattr(webview, "FileDialog", None), "FOLDER", 20))
+        return str(picked[0]) if picked else ""
+
+    def add_folder(self):
+        folder = self._pick_folder()
+        return self._folders(add=folder) if folder else {"ok": True}
 
     def remove_folder(self, folder):
         return self._folders(remove=folder)
@@ -164,37 +167,26 @@ class Api:
         guard.set_paused(False, self.home)
         return True
 
-    def scan_now(self):
-        # pick the newest session that actually has a project folder
-        # (guard-only sessions have project=None)
-        target = None
-        for sid in state.list_sessions(self.home):
-            meta = state.read_json(state.session_file(self.home, sid)) or {}
-            p = meta.get("project")
-            if p and Path(p).exists():
-                target = (sid, meta, p)
-                break
-        if not target:
-            return {"ok": False, "error": "no project session found"}
-        sid, meta, project = target
+    def scan_folder(self):
+        """Let the user choose a folder and check its files."""
+        folder = self._pick_folder()
+        if not folder:
+            return {"ok": False, "error": ""}
         try:
-            rep = scanner.scan_project(project, state.snapshot_dir(self.home, sid), sid, deep=False)
-            scanner.write_report(rep, state.session_dir(self.home, sid))
-            return {"ok": True, "session": sid, "findings": rep["summary"]["findings"],
-                    "files": rep["summary"]["files_scanned"]}
+            rep = scanner.scan_project(folder)
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
+        return {"ok": True, "project": rep["project"], "files": rep["summary"]["files_scanned"],
+                "total": len(rep["findings"]),
+                "findings": [{k: f[k] for k in ("message", "file", "line", "severity")} for f in rep["findings"][:200]]}
 
-    def trust_report(self):
-        from . import trust as trust_mod
+    def report(self):
+        """The trust report of the session as data; the page draws it."""
         sid = self._sid()
         if not sid:
-            return ""
-        meta = state.read_json(state.session_file(self.home, sid)) or {}
-        if meta.get("status") == "running":  # a stored report would be out of date
-            return trust_mod.trust_markdown(trust_mod.build_trust(self.home, sid, meta))
-        _t, md = trust_mod.load_or_build(self.home, sid)
-        return md
+            return {}
+        t = trust.build_trust(self.home, sid)
+        return {"started": t["started"], "counts": t["counts"], "blocked": t["blocked"], "alerts": t["alerts"]}
 
 
 def _dark_mode() -> bool:
@@ -246,7 +238,7 @@ def run_app(home=None) -> int:
     home = state.ensure_dirs(home or state.ag_home())
     html = page()
     api = Api(home)
-    webview.create_window("AgentGuard", html=html, js_api=api, width=1180, height=820,
+    webview.create_window("AgentGuard", html=html, js_api=api, width=1280, height=860,
                           min_size=(900, 620), background_color="#0b1424" if _dark_mode() else "#f1f6fe")
     webview.start()
     return 0

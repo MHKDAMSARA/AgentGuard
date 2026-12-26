@@ -43,9 +43,12 @@
   .rail footer{margin-top:auto;padding:0 12px;color:var(--muted);font-size:12px;}
   .rail footer span{display:block;}
 
-  main{flex:1;min-width:0;overflow:auto;padding:22px 28px 36px;}
-  main > div{max-width:1080px;margin:0 auto;}
-  .page-title{font:600 24px/1.2 var(--display);margin-bottom:18px;}
+  main{flex:1;min-width:0;overflow:auto;overflow-anchor:none;padding:24px 28px;}
+  main > div{display:flex;flex-direction:column;min-height:100%;max-width:1760px;margin:0 auto;}
+  main section[id$=Page]{flex:1;display:flex;flex-direction:column;}
+  .page-title{font:600 26px/1.2 var(--display);}
+  .page-note{margin:4px 0 20px;color:var(--muted);}
+  .part{margin:24px 0 10px;font:600 16px/1.3 var(--display);}
   .update{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;padding:8px 8px 8px 16px;
           border:1px solid var(--accent);border-radius:8px;}
 
@@ -69,23 +72,32 @@
   .counts b{display:block;font:600 30px/1.2 var(--display);font-variant-numeric:tabular-nums;color:var(--band-ink);}
 
   /* what is being guarded */
-  .areas{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:16px 0;}
-  .area{display:flex;flex-direction:column;align-items:flex-start;padding:15px 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface);text-align:left;}
-  .area:hover{border-color:var(--accent);}
-  .area i{display:grid;place-items:center;width:36px;height:36px;margin-bottom:11px;border-radius:9px;background:var(--soft);color:var(--accent);}
-  .area strong{font-weight:600;}
-  .area small{color:var(--muted);font-size:13px;}
-  body:not(.on) .area i{background:var(--hover);color:var(--muted);}
+  .areas,.agents{display:grid;gap:14px;}
+  .areas{grid-template-columns:repeat(4,minmax(0,1fr));}
+  .agents{grid-template-columns:repeat(auto-fit,minmax(214px,1fr));}
+  .card{display:flex;align-items:center;gap:13px;min-width:0;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface);text-align:left;}
+  button.card:hover{border-color:var(--accent);}
+  .card i{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:10px;background:var(--soft);color:var(--accent);font:600 17px/1 var(--display);}
+  .card span{min-width:0;}
+  .card strong{display:block;font-weight:600;}
+  .card small{display:block;color:var(--muted);font-size:13px;}
+  .card.off i,body:not(.on) .area i{background:var(--hover);color:var(--muted);}
+  .card .running{color:var(--accent);font-weight:600;}
 
-  .cols{display:grid;grid-template-columns:minmax(0,1fr) 288px;gap:18px;align-items:start;}
-  .side{display:grid;gap:18px;}
+  .halves{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;}
+  .halves.fill{flex:1;margin-top:24px;}
+  .halves > *{min-width:0;}
+  .column{display:flex;flex-direction:column;gap:18px;}
+  .fill .column > .panel:first-child{flex:1;}
   .panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden;}
-  .panel > header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 18px;border-bottom:1px solid var(--line);}
+  .panel > header{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px;padding:8px 18px;border-bottom:1px solid var(--line);}
   .panel h2{font:600 15px/1.3 var(--display);}
   .panel .body{padding:14px 18px;}
-  .stack{display:grid;gap:18px;max-width:760px;}
   .note{color:var(--muted);font-size:13px;}
   .empty{padding:26px 18px;color:var(--muted);}
+  .calm{display:grid;justify-items:center;gap:4px;padding:44px 24px;text-align:center;color:var(--muted);}
+  .calm svg{width:52px;height:52px;margin-bottom:8px;color:var(--soft);}
+  .calm strong{color:var(--ink);font-weight:600;font-size:1.07em;}
 
   .btn{padding:5px 14px;border-radius:6px;border:1px solid var(--line);background:var(--surface);white-space:nowrap;}
   .btn:hover{background:var(--hover);}
@@ -94,30 +106,32 @@
   .btn.text{border:0;background:none;color:var(--accent);padding:4px 8px;}
   .btn.text:hover{text-decoration:underline;}
 
-  /* one thing an agent did */
-  .ev{display:flex;align-items:flex-start;gap:14px;padding:12px 18px;border-top:1px solid var(--line);}
+  /* what agents did: the same columns everywhere */
+  .ev{display:grid;grid-template-columns:var(--cols);gap:0 16px;align-items:start;padding:11px 18px;border-top:1px solid var(--line);}
   .ev:first-child{border-top:0;}
-  .ev details{flex:1;min-width:0;}
+  #events{--cols:92px 150px 92px minmax(0,1fr) 84px;}
+  #attention{--cols:52px 76px minmax(0,1fr) auto;}
+  #latest{--cols:52px minmax(0,1fr);}
+  .short .by,#latest .result{display:none;}
+  .heads{background:var(--code);color:var(--muted);font-size:13px;font-weight:600;padding-top:9px;padding-bottom:9px;}
+  .ev time,.ev .by{color:var(--muted);font-variant-numeric:tabular-nums;}
+  .ev .by{color:var(--ink);}
+  .ev details{min-width:0;}
   .ev summary{list-style:none;cursor:pointer;border-radius:4px;}
   .ev summary::-webkit-details-marker{display:none}
-  .ev .what{display:flex;gap:8px;align-items:baseline;}
-  .ev .what strong{font-weight:600;min-width:0;}
-  .ev .tag{flex:none;font-size:13px;font-weight:600;color:var(--muted);}
-  .ev.blocked .tag{color:var(--blocked);} .ev.alert .tag{color:var(--alert);}
-  .ev time{flex:none;width:44px;padding-top:1px;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums;}
-  .ev time.long{width:88px;}
-  .ev code{display:block;margin-top:3px;font:12.5px/1.5 var(--mono);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ev summary strong{font-weight:600;}
+  .result{font-weight:600;color:var(--muted);}
+  .result.blocked{color:var(--blocked);} .result.asked,.result.alert{color:var(--alert);} .result.allowed{color:var(--accent);}
+  .ev code{display:block;margin-top:2px;font:12.5px/1.5 var(--mono);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .ev details[open] code{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink);background:var(--code);border-radius:6px;padding:8px 10px;margin-top:8px;}
   .ev .why{margin-top:8px;color:var(--muted);font-size:13px;overflow-wrap:anywhere;}
+  .ev .last{justify-self:end;}
   .ev .done{color:var(--accent);font-size:13px;padding-top:4px;}
-  #events .ev{padding-top:9px;padding-bottom:9px;}
 
   .line{display:flex;align-items:center;gap:10px;padding:9px 18px;border-top:1px solid var(--line);}
   .line:first-child{border-top:0;}
   .line > span{flex:1;min-width:0;overflow-wrap:anywhere;}
   .line small{display:block;color:var(--muted);font-size:12.5px;}
-  .live{width:9px;height:9px;flex:none;border-radius:50%;border:1.5px solid var(--muted);}
-  .live.on{background:var(--accent);border-color:var(--accent);}
 
   .tools{display:flex;flex-wrap:wrap;gap:8px 6px;align-items:center;margin-bottom:14px;}
   .chip{padding:5px 13px;border-radius:99px;border:1px solid var(--line);background:none;color:var(--muted);}
@@ -137,10 +151,16 @@
   #siteForm{display:flex;gap:8px;margin-bottom:8px;} #siteForm input{flex:1;}
   .error{color:var(--blocked);} .error:empty{display:none;}
 
-  #trustText{padding:16px 22px 20px;max-width:75ch;overflow-wrap:anywhere;}
-  #trustText h3{font:600 16px/1.3 var(--display);margin:20px 0 6px;}
-  #trustText p{margin:0 0 5px;} #trustText .li{padding-left:16px;text-indent:-12px;}
-  #trustText code{font:12.5px/1.5 var(--mono);background:var(--code);border-radius:4px;padding:1px 5px;}
+  .numbers{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-bottom:1px solid var(--line);}
+  .numbers div{padding:16px 18px;border-left:1px solid var(--line);color:var(--muted);}
+  .numbers div:first-child{border-left:0;}
+  .numbers b{display:block;font:600 26px/1.2 var(--display);font-variant-numeric:tabular-nums;color:var(--ink);}
+  .sub{padding:14px 18px 6px;font:600 14px/1.3 var(--display);}
+  .found{padding:10px 18px;border-top:1px solid var(--line);overflow-wrap:anywhere;}
+  .sub + .found{border-top:0;}
+  .found strong{font-weight:600;} .found em{float:right;text-transform:capitalize;margin-left:14px;font-style:normal;color:var(--muted);}
+  .found code{display:block;font:12.5px/1.5 var(--mono);color:var(--muted);}
+  .found.high em{color:var(--blocked);font-weight:600;}
 
   dialog{width:min(540px,calc(100vw - 48px));padding:22px 24px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);}
   dialog::backdrop{background:rgba(6,18,42,.55);}
@@ -148,9 +168,11 @@
   dialog pre{margin:0 0 10px;max-height:190px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--code);border-radius:6px;padding:10px 12px;font:12.5px/1.5 var(--mono);}
   dialog form{display:flex;justify-content:flex-end;gap:8px;margin-top:18px;}
 
-  @media (max-width:1080px){ .areas{grid-template-columns:repeat(2,minmax(0,1fr))} .cols{grid-template-columns:minmax(0,1fr)} main{padding-left:20px;padding-right:20px} }
+  @media (min-width:1500px){ body{font-size:15px} main{padding:28px 36px} .rail{width:236px} .band{padding:32px 38px} .band svg{width:104px;height:104px} }
+  @media (max-width:1120px){ .areas{grid-template-columns:repeat(2,minmax(0,1fr))} .halves{grid-template-columns:minmax(0,1fr)} main{padding-left:20px;padding-right:20px}
+    #events{--cols:54px 112px 72px minmax(0,1fr) 76px;} }
   @media (prefers-reduced-motion:reduce){ *{transition:none !important} }
-  @media (forced-colors:active){ .live.on,.switch input:checked{forced-color-adjust:none} .band{border:1px solid} }
+  @media (forced-colors:active){ .switch input:checked{forced-color-adjust:none} .band{border:1px solid} }
 </style>
 </head>
 <body class="idle">
@@ -190,29 +212,30 @@
         <div class="say"><div role="status"><h1 id="headline">Starting</h1><p id="subline"></p></div>
           <button id="toggleBtn" type="button" hidden>Pause</button></div>
         <div class="counts">
-          <button type="button" data-filter="blocked"><b id="s-blocked">0</b> blocked</button>
+          <button type="button" data-filter="stopped"><b id="s-blocked">0</b> blocked</button>
           <button type="button" data-filter="alert"><b id="s-alerts">0</b> noted</button>
           <button type="button" data-filter="allowed"><b id="s-allowed">0</b> allowed</button>
         </div>
       </div>
+      <h2 class="part">What is protected</h2>
       <div class="areas" id="areas"></div>
-      <div class="cols">
-        <section class="panel">
-          <header><h2>Stopped, or you were asked</h2></header>
-          <div id="attention"></div>
-        </section>
-        <div class="side">
-          <section class="panel"><header><h2>AI agents on this PC</h2></header><div id="agentList"></div></section>
+      <h2 class="part">AI agents on this PC</h2>
+      <div class="agents" id="agentList"></div>
+      <div class="halves fill">
+        <div class="column">
+          <section class="panel"><header><h2>Blocked, or you were asked</h2><button class="btn text" id="seeBlocked" type="button">See all</button></header><div id="attention" class="short"></div></section>
           <section class="panel" id="allowedCard" hidden><header><h2>Allowed by you</h2></header><div id="allowed"></div></section>
         </div>
+        <section class="panel"><header><h2>Latest activity</h2><button class="btn text" id="seeAll" type="button">See all</button></header><div id="latest" class="short"></div></section>
       </div>
     </section>
 
     <section id="activityPage" hidden>
       <h1 class="page-title">Activity</h1>
+      <p class="page-note">Everything the AI agents did since AgentGuard started. Click a row to see all of it.</p>
       <div class="tools" id="filters">
         <button class="chip" type="button" data-filter="main" aria-pressed="true">What agents did</button>
-        <button class="chip" type="button" data-filter="blocked" aria-pressed="false">Blocked</button>
+        <button class="chip" type="button" data-filter="stopped" aria-pressed="false">Blocked or asked</button>
         <button class="chip" type="button" data-filter="alert" aria-pressed="false">Noted</button>
         <button class="chip" type="button" data-filter="allowed" aria-pressed="false">Allowed</button>
         <button class="chip" type="button" data-filter="all" aria-pressed="false">Every detail</button>
@@ -223,28 +246,32 @@
 
     <section id="reportsPage" hidden>
       <h1 class="page-title">Reports</h1>
-      <div class="stack">
+      <p class="page-note">What happened on this PC, and a check of the files an agent made for you.</p>
+      <div class="halves" style="flex:1">
         <section class="panel">
-          <header><h2>Security scan</h2><button class="btn" id="scanBtn" type="button">Scan last project</button></header>
-          <p class="body note" id="scanNote" role="status">Looks for passwords, unsafe code and suspicious files in the last project you started with &ldquo;ag run&rdquo;.</p>
+          <header><h2>This session</h2><button class="btn" id="trustBtn" type="button">Refresh</button></header>
+          <div id="trust"></div>
         </section>
         <section class="panel">
-          <header><h2>Trust report</h2><button class="btn" id="trustBtn" type="button">Show report</button></header>
-          <p class="body note" id="trustNote">A summary of what the agents did in this session and what is worth checking.</p>
-          <div id="trustText" hidden></div>
+          <header><h2>Check a project folder</h2><button class="btn main" id="scanBtn" type="button">Choose folder</button></header>
+          <p class="body note" id="scanNote" role="status">Looks for passwords, unsafe code and suspicious files. Nothing leaves this PC.</p>
+          <div id="scan"></div>
         </section>
       </div>
     </section>
 
     <section id="settingsPage" hidden>
       <h1 class="page-title">Settings</h1>
-      <div class="stack">
-        <p class="error" id="settingsError" role="alert"></p>
+      <p class="page-note">Changes are saved at once.</p>
+      <p class="error" id="settingsError" role="alert"></p>
+      <div class="halves"><div class="column">
         <section class="panel">
           <header><h2>Agents that ask AgentGuard first</h2></header>
           <div id="agents"></div>
           <p class="body note">Other agents are watched while they run. A dangerous command of theirs is ended just after it starts.</p>
         </section>
+        <section class="panel"><header><h2>Options</h2><button class="btn" id="testAlert" type="button">Show a test alert</button></header><div id="options"></div></section>
+        </div><div class="column">
         <section class="panel">
           <header><h2>Folders agents may not touch</h2><button id="addFolder" class="btn" type="button">Add folder</button></header>
           <div id="folders"></div>
@@ -256,8 +283,7 @@
             <p class="note">What you allowed is listed on the Overview page, where you can remove it.</p>
           </div>
         </section>
-        <section class="panel"><header><h2>Options</h2><button class="btn" id="testAlert" type="button">Show a test alert</button></header><div id="options"></div></section>
-      </div>
+      </div></div>
     </section>
   </div>
 </main>
@@ -279,7 +305,7 @@ const RULES = {}; /* filled by app.py from alerts.py */
 const AREAS = [
   { icon: "command", title: "Dangerous commands", rules: null },
   { icon: "secret", title: "Passwords and keys", rules: ["sensitive_path"] },
-  { icon: "folder", title: "Your folders and Windows", rules: ["protected_folder", "system_path_write", "write_outside_project", "policy_custom_path"] },
+  { icon: "folder", title: "Folders and Windows", rules: ["protected_folder", "system_path_write", "write_outside_project", "policy_custom_path"] },
   { icon: "web", title: "Websites", rules: ["network_egress"] },
 ];
 const PROGRAMS = {
@@ -360,40 +386,71 @@ function confirmAllow(ev, option) {
   box.onclose = () => { if (box.returnValue === "yes") change("allow", option.id); };
   box.showModal();
 }
+const CONFIRMED = { blocked: "Blocked", alert: "Noted", allowed: "Allowed", info: "" };
+function byWhom(ev) {
+  const d = ev.detail || {};
+  if (ev.type === "agent") return program(d.name);
+  if (ev.type === "agent_exit") return program(String(ev.target).split(" (")[0]);
+  const agent = state.agents.find(a => a.id === d.agent);
+  return agent ? agent.title : ev.type === "system" || ev.type === "session" ? "AgentGuard" : "";
+}
+const keyOf = e => e.hash || e.ts + e.type + e.target;
+// Several processes of one agent start together: one row for them.
+function together(list) {
+  const out = [];
+  for (const e of list) {
+    const last = out[out.length - 1];
+    if (last && /^agent/.test(e.type) && e.type === last.type && titleOf(e) === titleOf(last) && whenOf(e.ts).text === whenOf(last.ts).text) {
+      last.count = (last.count || 1) + 1;
+      last.target += ", " + e.target;
+    } else out.push(Object.assign({}, e));
+  }
+  return out;
+}
 function eventRow(ev, open) {
-  const row = el("div", "ev " + (ev.decision || "info")), when = whenOf(ev.ts), d = el("details"), s = el("summary"), what = el("div", "what");
-  const t = el("time", when.long ? "long" : "", when.text);
+  const row = el("div", "ev"), d = el("details"), s = el("summary");
+  const t = el("time", "", whenOf(ev.ts).text);
   t.title = ev.ts || "";
-  const tag = ev.decision === "blocked" ? "Blocked" : asked(ev) ? "Asked you" : "";
-  if (tag) what.append(el("span", "tag", tag));
-  what.append(el("strong", "", titleOf(ev)));
-  s.append(what);
+  const kind = asked(ev) ? "asked" : ev.decision || "info";
+  const result = el("span", "result " + kind , kind === "asked" ? "Asked you" : CONFIRMED[kind]);
+  const by = byWhom(ev);
+  s.append(el("strong", "", titleOf(ev) + (ev.count ? " (" + ev.count + " processes)" : "")));
   if (ev.target) s.append(el("code", "", ev.target));
-  const by = state.agents.find(a => a.id === (ev.detail && ev.detail.agent));
-  d.append(s, el("p", "why", (by ? by.title + ". " : "") + (ev.reason || "")));
+  d.append(s, el("p", "why", (by ? by + ". " : "") + (ev.reason || "")));
   d.open = open;
-  d.dataset.key = ev.hash || ev.ts + ev.target;
-  row.append(t, d);
+  d.dataset.key = keyOf(ev);
+  row.append(t, el("span", "by", by), result, d);
   const option = ev.detail && ev.detail.allow;  // blocked, or you are asked each time
-  if (option) row.append(isAllowed(option) ? el("span", "done", "Allowed") : button("Allow", "act", () => confirmAllow(ev, option)));
+  if (option) row.append(isAllowed(option) ? el("span", "last done", "Allowed") : button("Allow", "act last", () => confirmAllow(ev, option)));
   return row;
 }
-function drawEvents(id, list, empty) {
-  const ids = state.allowed.map(a => a.id);
-  draw(id, [list.map(e => e.hash || e.ts + e.target), ids, empty, new Date().toDateString()], () => {
+function drawEvents(id, list, empty, head) {
+  draw(id, [list.map(e => [keyOf(e), e.count]), state.allowed.map(a => a.id), state.agents.length, String(empty), new Date().toDateString()], () => {
     const open = new Set([...$(id).querySelectorAll("details[open]")].map(d => d.dataset.key));
-    return list.length ? list.map(e => eventRow(e, open.has(e.hash || e.ts + e.target))) : [el("p", "empty", empty)];
+    if (!list.length) return empty();
+    const rows = list.map(e => eventRow(e, open.has(keyOf(e))));
+    if (!head) return rows;
+    const h = el("div", "ev heads");
+    h.append(...["Time", "Agent", "Result", "What happened"].map(x => el("span", "", x)));
+    return [h, ...rows];
   });
+}
+function calm(title, text) {
+  const box = el("div", "calm");
+  box.innerHTML = '<svg viewBox="0 0 64 64" aria-hidden="true"><use href="#shield"/><path d="m20 32 9 9 16-18" fill="none" stroke="var(--accent)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  box.append(el("strong", "", title), el("span", "", text));
+  return [box];
 }
 const FILTERS = {
   main: e => e.type === "command" || e.type === "agent" || e.type === "agent_exit" || e.decision === "blocked",
+  stopped: e => e.decision === "blocked" || asked(e),
   blocked: e => e.decision === "blocked", alert: e => e.decision === "alert", allowed: e => e.decision === "allowed", all: () => true,
 };
 function drawActivity() {
   const q = $("search").value.trim().toLowerCase();
-  const list = state.events.filter(FILTERS[state.filter]).filter(e => !q ||
-    [e.target, e.reason, titleOf(e)].join(" ").toLowerCase().includes(q)).slice(0, 200);
-  drawEvents("events", list, q ? "Nothing here matches \u201c" + $("search").value.trim() + "\u201d." : "Nothing of this kind yet.");
+  const list = together(state.events.filter(FILTERS[state.filter]).filter(e => !q ||
+    [e.target, e.reason, titleOf(e), byWhom(e)].join(" ").toLowerCase().includes(q)).slice(0, 200));
+  drawEvents("events", list, q ? () => calm("Nothing found", "No activity matches what you typed.") : () => calm("Nothing here yet", "It appears here as soon as an agent does something."), true);
   for (const c of document.querySelectorAll("#filters .chip")) c.setAttribute("aria-pressed", String(c.dataset.filter === state.filter));
 }
 
@@ -404,22 +461,24 @@ function drawAgents(running) {
   const rest = names.filter(n => !known.some(k => k.title === n)).map(n => ({ title: n, hook: false, on: true }));
   const list = known.concat(rest).sort((a, b) => b.on - a.on);
   draw("agentList", list, () => list.length ? list.map(a => {
-    const row = el("div", "line"), text = el("span", "", a.title);
-    text.append(el("small", "", (a.on ? "Running. " : "") + (a.hook ? "Checked before it acts" : "Watched while it runs")));
-    row.append(el("i", "live" + (a.on ? " on" : "")), text);
-    return row;
-  }) : [el("p", "empty", "No AI agent found yet. New ones are added by themselves.")]);
+    const card = el("div", "card" + (a.on ? "" : " off")), text = el("span"), now = el("small");
+    now.append(a.on ? el("span", "running", "Running") : "Not running");
+    text.append(el("strong", "", a.title), now, el("small", "", a.hook ? "Checked before it acts" : "Watched while it runs"));
+    card.append(el("i", "", a.title[0].toUpperCase()), text);
+    return card;
+  }) : [el("p", "note", "No AI agent found yet. New ones are added by themselves.")]);
   return names;
 }
 function drawAreas(on, counts) {
   const named = AREAS.flatMap(a => a.rules || []);
   const list = AREAS.map(a => Object.entries(counts).reduce((n, [rule, c]) => n + ((a.rules ? a.rules.includes(rule) : !named.includes(rule)) ? c : 0), 0));
   draw("areas", [on, list], () => AREAS.map((a, i) => {
-    const b = el("button", "area"), icon = el("i");
+    const b = el("button", "card area"), icon = el("i"), text = el("span");
     b.type = "button";
     icon.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-' + a.icon + '"/></svg>';
-    b.append(icon, el("strong", "", a.title), el("small", "", (on ? "Guarded" : "Not guarded now") + (list[i] ? ", " + list[i] + " blocked" : "")));
-    b.addEventListener("click", () => { state.filter = "blocked"; show("activity"); });
+    text.append(el("strong", "", a.title), el("small", "", (on ? "Guarded" : "Not guarded now") + (list[i] ? ", " + list[i] + " blocked" : "")));
+    b.append(icon, text);
+    b.addEventListener("click", () => { state.filter = "stopped"; show("activity"); });
     return b;
   }));
 }
@@ -463,12 +522,14 @@ function render(r) {
   else mode("idle", "Nothing to show yet", "Start an AI agent and it appears here by itself.", "");
 
   const seen = new Set();
-  state.events = (st.important || []).concat(st.events || []).filter(e => {
+  state.events = (st.important || []).concat(st.actions || [], st.events || []).filter(e => {
     const key = e.hash || e.ts + e.type + e.target;
     return !seen.has(key) && seen.add(key);
   }).map((e, i) => [e, i]).sort((a, b) => String(b[0].ts).localeCompare(String(a[0].ts)) || b[1] - a[1]).map(x => x[0]);
-  drawEvents("attention", state.events.filter(e => e.decision === "blocked" || asked(e)).slice(0, 30),
-    "Nothing was blocked in this session.");
+  drawEvents("attention", state.events.filter(e => e.decision === "blocked" || asked(e)).slice(0, 6),
+    () => calm("Nothing was blocked", "When an agent tries something dangerous it is stopped and shown here."));
+  drawEvents("latest", together(state.events.filter(FILTERS.main).filter(e => e.decision !== "blocked" && !asked(e))).slice(0, 6),
+    () => calm("Nothing yet", "Start an AI agent as you always do."));
   if (!$("activityPage").hidden) drawActivity();
 }
 
@@ -512,20 +573,45 @@ async function loadSettings() {
 }
 
 /* ---- reports ---- */
-function inline(node, text) {
-  for (const part of text.split(/(`[^`]*`|\*\*[^*]*\*\*)/)) {
-    if (/^`.*`$/.test(part)) node.append(el("code", "", part.slice(1, -1)));
-    else if (/^\*\*.*\*\*$/.test(part)) node.append(el("b", "", part.slice(2, -2)));
-    else node.append(part);
-  }
-  return node;
+function found(title, what, side, high) {
+  const row = el("div", "found" + (high ? " high" : ""));
+  row.append(el("em", "", side), el("strong", "", title));
+  if (what) row.append(el("code", "", what));
+  return row;
 }
-function report(md) {
-  return md.split("\n").filter(l => l.trim() && !l.startsWith("# ")).map(l => {
-    if (l.startsWith("## ")) return el("h3", "", l.slice(3));
-    const item = /^\s*- (.*)$/.exec(l);
-    return inline(el("p", item ? "li" : ""), item ? "\u2022 " + item[1] : l.replace(/^_(.*)_$/, "$1"));
-  });
+// The same thing many times is one line with a number.
+function grouped(list) {
+  const groups = new Map();
+  for (const e of list) {
+    const title = titleOf(e), g = groups.get(title) || { title, n: 0 };
+    g.n += 1; g.last = e.target;
+    groups.set(title, g);
+  }
+  return [...groups.values()].sort((a, b) => b.n - a.n).map(g => found(g.title, String(g.last || "").slice(0, 160), g.n + "\u00d7"));
+}
+async function loadReport() {
+  const t = await api("report"), c = t && t.counts;
+  if (!c) { $("trust").replaceChildren(...calm("Nothing to report yet", "The report fills itself while agents work.")); return; }
+  const numbers = el("div", "numbers");
+  for (const [n, text] of [[c.blocked, "blocked"], [c.alerts, "noted"], [c.processes, "programs started"], [c.network, "connections"]]) {
+    const box = el("div"); box.append(el("b", "", n || 0), text); numbers.append(box);
+  }
+  const out = [numbers];
+  if (t.blocked.length) out.push(el("h3", "sub", "Blocked"), ...grouped(t.blocked));
+  if (t.alerts.length) out.push(el("h3", "sub", "Worth a look"), ...grouped(t.alerts));
+  if (out.length === 1) out.push(...calm("Nothing to check", "No agent did anything unusual since " + whenOf(t.started).text + "."));
+  $("trust").replaceChildren(...out);
+}
+async function scan() {
+  $("scanBtn").disabled = true;
+  try {
+    const r = await api("scan_folder");
+    if (r.ok) {
+      $("scanNote").textContent = r.project + ": " + (r.total ? r.total + (r.total === 1 ? " thing" : " things") + " to check" : "nothing found") + " in " + r.files + " files.";
+      $("scan").replaceChildren(...r.findings.map(f => found(f.message, f.file + (f.line ? ", line " + f.line : ""), f.severity, /critical|high/.test(f.severity))));
+    } else if (r.error) $("scanNote").textContent = "The check could not run: " + r.error;
+  } catch (e) { $("scanNote").textContent = "The check could not run."; }
+  $("scanBtn").disabled = false;
 }
 
 function show(page) {
@@ -537,6 +623,7 @@ function show(page) {
   document.querySelector("main").scrollTop = 0;
   if (page === "activity") drawActivity();
   if (page === "settings") loadSettings();
+  if (page === "reports") loadReport().catch(() => {});
 }
 let busy = false;
 async function refresh() {
@@ -561,27 +648,10 @@ function wire() {
   $("toggleBtn").addEventListener("click", async () => {
     try { await api(state.stopped ? "start" : state.paused ? "resume" : "pause"); await refresh(); } catch (e) {}
   });
-  $("scanBtn").addEventListener("click", async () => {
-    $("scanBtn").disabled = true;
-    $("scanNote").textContent = "Scanning\u2026";
-    try {
-      const res = await api("scan_now");
-      $("scanNote").textContent = res && res.ok
-        ? (res.findings ? res.findings + " things to check" : "Nothing found") + " in " + res.files + " files."
-        : /no project/.test(res && res.error || "") ? "There is no project to scan yet. Start one with \u201cag run --project FOLDER -- claude\u201d."
-        : "The scan could not run: " + (res && res.error || "unknown error");
-    } catch (e) { $("scanNote").textContent = "The scan could not run."; }
-    $("scanBtn").disabled = false;
-  });
-  $("trustBtn").addEventListener("click", async () => {
-    try {
-      const md = await api("trust_report");
-      $("trustText").hidden = !md;
-      $("trustNote").hidden = !!md;
-      if (md) { $("trustText").replaceChildren(...report(md)); $("trustBtn").textContent = "Refresh"; }
-      else $("trustNote").textContent = "There is no session to report on yet.";
-    } catch (e) { $("trustNote").textContent = "The report could not be made."; }
-  });
+  $("scanBtn").addEventListener("click", scan);
+  $("trustBtn").addEventListener("click", () => loadReport().catch(() => {}));
+  $("seeBlocked").addEventListener("click", () => { state.filter = "stopped"; show("activity"); });
+  $("seeAll").addEventListener("click", () => { state.filter = "main"; show("activity"); });
   loadSettings().catch(() => {}).then(refresh);
   setInterval(refresh, 1500);
   setInterval(() => { if ($("settingsPage").hidden) loadSettings().catch(() => {}); }, 30000);

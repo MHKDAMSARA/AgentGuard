@@ -65,6 +65,7 @@ def build_state(home, sid: str | None = None) -> dict:
         "events": events[-500:],
         # blocks and alerts must not scroll away behind hundreds of ordinary events
         "important": [e for e in events if e.get("decision") in ("blocked", "alert")][-200:],
+        "actions": [e for e in events if e.get("type") in ("command", "agent", "agent_exit")][-200:],
         "agents": running_agents(events),
         # each block counts once, under its first rule
         "blocked_rules": Counter(((e.get("detail") or {}).get("rules") or [""])[0]

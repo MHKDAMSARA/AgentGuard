@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest import mock
 
 from agwin import alerts, app, gateway, policy, state
+from agwin.dashboard import build_state
 from agwin.events import EventLog
 from _testutil import tmpdir
 
@@ -70,6 +71,26 @@ class AlertTests(unittest.TestCase):
             a({"target": "one", "type": "command", "detail": {}})
             time.sleep(0.2)
             self.assertFalse(start.called or a.file.exists())
+
+    def test_commands_do_not_scroll_away_behind_processes(self):
+        with tmpdir() as td:
+            home = state.ensure_dirs(td)
+            state.write_json(state.session_file(home, "s"), {"id": "s"})
+            log = EventLog(home, "s")
+            log.emit("command", target="git status", decision="allowed")
+            for i in range(600):
+                log.emit("process", target=str(i))
+            self.assertEqual([e["target"] for e in build_state(home, "s")["actions"]], ["git status"])
+
+    def test_the_app_checks_the_chosen_folder(self):
+        with tmpdir() as td:
+            (Path(td) / "a.py").write_text("eval(input())\n")
+            api = app.Api(Path(td) / "home")
+            with mock.patch.object(api, "_pick_folder", return_value=""):
+                self.assertFalse(api.scan_folder()["ok"])
+            with mock.patch.object(api, "_pick_folder", return_value=str(td)):
+                got = api.scan_folder()
+            self.assertTrue(got["ok"] and got["total"] == len(got["findings"]) > 0)
 
     def test_the_app_window_knows_the_same_rule_names(self):
         self.assertIn("const RULES = %s;" % json.dumps(alerts.RULES), app.page())
