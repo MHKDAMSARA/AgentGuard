@@ -43,6 +43,38 @@ jobs:
         run: ./packaging/build.ps1
       - name: Check the built program
         run: python -X utf8 packaging/check_exe.py
+      - name: Install, update, and an update that has to give up
+        run: |
+          $app = "$env:LOCALAPPDATA\Programs\AgentGuard"
+          function Invoke-Setup($want) {
+            $p = Start-Process dist\AgentGuardSetup.exe -ArgumentList '--silent' -PassThru
+            $null = $p.Handle
+            if (-not $p.WaitForExit(180000)) { throw 'the installer did not finish' }
+            if ($p.ExitCode -ne $want) { throw "installer exit code $($p.ExitCode), expected $want" }
+          }
+          function Get-Guard {
+            foreach ($i in 1..30) {
+              $g = Get-CimInstance Win32_Process -Filter "Name='AgentGuard.exe'" | Where-Object CommandLine -like '* guard *'
+              if ($g) { return @($g)[0].ProcessId }
+              Start-Sleep 1
+            }
+            throw 'the guard is not running'
+          }
+          Invoke-Setup 0
+          $first = Get-Guard
+          & "$app\ag.exe" --version
+          Invoke-Setup 0
+          $second = Get-Guard
+          if ($second -eq $first) { throw 'the update did not start the new guard' }
+          $before = (Get-Item "$app\ag.exe").LastWriteTimeUtc
+          $held = [IO.File]::Open("$app\AgentGuard.exe", 'Open', 'Read', 'Read')  # as if it were still running
+          Invoke-Setup 1
+          $held.Close()
+          $log = Get-Content "$env:TEMP\AgentGuardSetup.log" -Raw
+          if ($log -notlike '*File Explorer*') { throw "unexpected message: $log" }
+          if ((Get-Item "$app\ag.exe").LastWriteTimeUtc -ne $before) { throw 'files were changed' }
+          "guards: $first, $second, $(Get-Guard)"
+          exit 0
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: installer

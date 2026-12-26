@@ -9,7 +9,10 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
+
+from agwin import tools
 
 APP = "AgentGuard"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -23,7 +26,7 @@ def resource(name: str) -> Path:
 
 def _ps(cmd: str) -> None:
     try:
-        subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd],
+        subprocess.run([tools.system("powershell"), "-NoProfile", "-NonInteractive", "-Command", cmd],
                        capture_output=True, text=True, timeout=60, creationflags=NO_WINDOW)
     except Exception:
         pass
@@ -42,6 +45,62 @@ def _ag(exe: Path, *args: str) -> None:
                        stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
     if r.returncode != 0:
         raise RuntimeError("ag %s failed: %s" % (args[0], (r.stderr or r.stdout).strip()[-300:]))
+
+
+def _close_window(app: Path) -> None:
+    """Ask an open AgentGuard window of this folder to close; its program file is in use."""
+    import ctypes
+    import ctypes.wintypes as wt
+    from agwin import winproc
+    user32 = ctypes.WinDLL("user32")
+    callback = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+
+    def look(hwnd, _):
+        pid = wt.DWORD()
+        user32.GetWindowThreadProcessId(wt.HWND(hwnd), ctypes.byref(pid))
+        if user32.IsWindowVisible(wt.HWND(hwnd)) and \
+                os.path.normcase(winproc.image_path(pid.value)) == os.path.normcase(str(app)):
+            user32.PostMessageW(wt.HWND(hwnd), 0x0010, wt.WPARAM(0), wt.LPARAM(0))  # WM_CLOSE
+        return True
+    user32.EnumWindows(callback(look), 0)
+
+
+def _in_use(files: list[Path], seconds: float = 8) -> bool:
+    """Windows does not let anyone write to a program that is running."""
+    end = time.monotonic() + seconds
+    while True:
+        try:
+            for f in files:
+                if f.exists():
+                    with open(f, "r+b"):
+                        pass
+            return False
+        except OSError:
+            if time.monotonic() > end:
+                return True
+            time.sleep(0.3)
+
+
+def _make_room(ag: Path, app: Path) -> None:
+    """Stop the version that is installed now. When that fails nothing has been changed yet."""
+    refused = False
+    try:
+        _ag(ag, "uninstall")
+    except Exception:
+        refused = True  # e.g. ended by the running guard
+    _close_window(app)
+    if not _in_use([ag, app]):
+        return
+    try:  # back to how it was: start at sign-in, hooks and, if it was stopped, the guard
+        _ag(ag, "install", *(["--no-start"] if refused else []))
+    except Exception:
+        pass
+    raise RuntimeError(STILL_RUNNING)
+
+
+STILL_RUNNING = ("AgentGuard is still running, so nothing was changed. Close its window. Then open this "
+                 "installer yourself from File Explorer: AgentGuard does not let an AI agent, or a "
+                 "browser an agent opened, replace it.")
 
 
 def _register_uninstall(target: Path, links: list[Path]) -> None:
@@ -64,12 +123,18 @@ def install(target: Path) -> Path:
     if target.exists() and any(target.iterdir()) and not (target / "ag.exe").exists():
         raise ValueError("this folder already contains other files; choose an empty one")
     ag, app = target / "ag.exe", target / "AgentGuard.exe"
-    if ag.exists():  # update: stop the running guard, its files are in use
-        try:
-            _ag(ag, "uninstall")
-        except Exception:
-            pass
-    shutil.copytree(payload, target, dirs_exist_ok=True)
+    update = ag.exists()
+    if update:
+        _make_room(ag, app)
+    try:
+        shutil.copytree(payload, target, dirs_exist_ok=True)
+    except Exception:
+        if update:
+            try:  # rather the old or a mixed version than no guard at all
+                _ag(ag, "install")
+            except Exception:
+                pass
+        raise
 
     desktop = Path(os.environ.get("USERPROFILE", str(Path.home()))) / "Desktop" / "AgentGuard.lnk"
     startmenu = (Path(os.environ.get("APPDATA", str(Path.home()))) / "Microsoft" / "Windows" /
@@ -87,7 +152,7 @@ def make_gui():
 
     root = tk.Tk()
     root.title("AgentGuard Setup")
-    root.geometry("560x340")
+    root.geometry("560x380")
     root.resizable(False, False)
 
     tk.Label(root, text="AgentGuard", font=("Segoe UI", 18, "bold")).pack(anchor="w", padx=24, pady=(22, 2))
@@ -146,7 +211,13 @@ def make_gui():
 if __name__ == "__main__":
     if "--silent" in sys.argv:
         target = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "Programs" / "AgentGuard"
-        exe = install(target)
-        print("installed:", exe)
+        try:
+            install(target)
+        except Exception as exc:  # no window here: the exit code tells, the text goes to a file
+            try:
+                import tempfile
+                (Path(tempfile.gettempdir()) / "AgentGuardSetup.log").write_text(str(exc), encoding="utf-8")
+            finally:
+                sys.exit(1)
     else:
         make_gui()

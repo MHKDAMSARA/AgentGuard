@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 APP_NAME = "AgentGuard-W"
-VERSION = "1.13.0"
+VERSION = "1.13.1"
 DEFAULT_PORT = 8787
 
 

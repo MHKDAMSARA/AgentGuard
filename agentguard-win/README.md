@@ -64,7 +64,7 @@ always do, in VS Code, a terminal or another app; no sandbox or extra window is 
 Programs you start yourself in the VS Code terminal look the same
 as those of an agent that lives inside the editor (such as Copilot). There the guard only ends
 destructive commands, download-and-run and credential theft tools; other matches are alerts.
-Update AgentGuard by opening the new installer yourself: an agent is not allowed to stop the
+Update AgentGuard by opening the new installer yourself, from File Explorer: an agent is not allowed to stop the
 running guard, and that includes replacing it. `ag pause` / `ag resume` switch it off and on.
 
 ### Hooks for other agents
