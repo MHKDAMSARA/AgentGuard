@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 from agwin import tools
+from agwin.state import VERSION
 
 APP = "AgentGuard"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -109,7 +110,7 @@ def _register_uninstall(target: Path, links: list[Path]) -> None:
     remove = '"%s" uninstall & timeout /t 2 /nobreak >nul & rd /s /q "%s"' % (target / "ag.exe", target)
     remove += "".join(' & del "%s"' % p for p in links)
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, UNINSTALL_KEY) as k:
-        for name, value in (("DisplayName", APP), ("Publisher", "MHKDAMSARA"),
+        for name, value in (("DisplayName", APP), ("DisplayVersion", VERSION), ("Publisher", "MHKDAMSARA"),
                             ("DisplayIcon", str(target / "AgentGuard.exe")),
                             ("InstallLocation", str(target)),
                             ("UninstallString", 'cmd.exe /d /s /c "%s"' % remove)):
@@ -147,25 +148,56 @@ def install(target: Path) -> Path:
 
 
 def make_gui():
+    import ctypes
     import tkinter as tk
-    from tkinter import filedialog, messagebox
+    import tkinter.font as tkfont
+    from tkinter import filedialog
 
+    blue, dark, ink, muted, red = "#0b57d0", "#0846ab", "#10203a", "#53627a", "#b3261e"
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)  # sharp text
+    except (AttributeError, OSError):
+        pass
     root = tk.Tk()
     root.title("AgentGuard Setup")
-    root.geometry("560x380")
+    root.configure(bg="white")
     root.resizable(False, False)
+    scale = root.winfo_fpixels("1i") / 96
+    px = lambda n: int(round(n * scale))
+    font = lambda size, bold=False: tkfont.Font(root, family="Segoe UI", size=-px(size), weight="bold" if bold else "normal")
+    normal = font(14)
 
-    tk.Label(root, text="AgentGuard", font=("Segoe UI", 18, "bold")).pack(anchor="w", padx=24, pady=(22, 2))
-    tk.Label(root, text="Minimal monitoring tool for local AI agents", fg="#666").pack(anchor="w", padx=24)
+    def label(parent, text, fg=ink, f=normal, bg="white"):
+        return tk.Label(parent, text=text, bg=bg, fg=fg, font=f, anchor="w", justify="left", wraplength=px(500))
 
-    frame = tk.Frame(root)
-    frame.pack(fill="x", padx=24, pady=(20, 8))
+    def button(parent, text, action, bg, fg, over):
+        return tk.Button(parent, text=text, command=action, bg=bg, fg=fg, activebackground=over, activeforeground=fg,
+                         disabledforeground="#c9d8f0", relief="flat", bd=0, font=font(14, True), padx=px(18), pady=px(6),
+                         cursor="hand2")
 
+    head = tk.Frame(root, bg=blue)
+    head.pack(fill="x")
+    try:
+        size = min((56, 84), key=lambda n: abs(n - 56 * scale))
+        root.shield = tk.PhotoImage(master=root, file=str(resource("shield-%d.png" % size)))
+        root.iconbitmap(default=str(resource("agentguard.ico")))
+        tk.Label(head, image=root.shield, bg=blue).pack(side="left", padx=(px(28), px(18)), pady=px(24))
+    except tk.TclError:
+        pass  # only decoration
+    names = tk.Frame(head, bg=blue)
+    names.pack(side="left", padx=(0, px(28)))
+    label(names, "AgentGuard %s" % VERSION, "white", font(24, True), blue).pack(anchor="w")
+    label(names, "Protects this PC from what AI agents do", "#d5e5ff", normal, blue).pack(anchor="w")
+
+    body = tk.Frame(root, bg="white")
+    body.pack(fill="both", padx=px(28), pady=(px(22), px(24)))
     default_dir = str(Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "Programs" / "AgentGuard")
-    tk.Label(frame, text="Install folder").pack(anchor="w")
-    entry = tk.Entry(frame, width=62)
+    label(body, "Install folder").pack(anchor="w")
+    row = tk.Frame(body, bg="white")
+    row.pack(fill="x", pady=(px(5), px(14)))
+    entry = tk.Entry(row, width=48, font=normal, relief="solid", bd=1, fg=ink)
     entry.insert(0, default_dir)
-    entry.pack(side="left", fill="x", expand=True, pady=4)
+    entry.pack(side="left", fill="both", expand=True)
 
     def browse():
         d = filedialog.askdirectory(initialdir=entry.get() or default_dir)
@@ -173,38 +205,34 @@ def make_gui():
             entry.delete(0, "end")
             entry.insert(0, d)
 
-    tk.Button(frame, text="Browse...", command=browse).pack(side="left", padx=(6, 0))
-
+    button(row, "Browse", browse, "#e2edff", blue, "#d0e1fd").pack(side="left", padx=(px(8), 0))
     launch_var = tk.BooleanVar(value=True)
-    tk.Checkbutton(root, text="Launch AgentGuard after install", variable=launch_var).pack(anchor="w", padx=24)
-
-    status = tk.Label(root, text="", fg="#0b6b3a", wraplength=500, justify="left")
-    status.pack(anchor="w", padx=24, pady=(10, 0))
+    tk.Checkbutton(body, text="Open AgentGuard after installing", variable=launch_var, bg="white", fg=ink,
+                   activebackground="white", font=normal).pack(anchor="w")
+    status = label(body, "No administrator rights needed. Installs for your Windows account only.", muted)
+    status.pack(anchor="w", pady=(px(14), px(16)))
 
     def do_install():
         btn.config(state="disabled")
-        status.configure(text="Installing...", fg="#666")
+        status.configure(text="Installing\u2026 this takes about a minute.", fg=muted)
         root.update()
         try:
             exe = install(Path(entry.get().strip()))
         except Exception as exc:
-            status.configure(text="Install failed: %s" % exc, fg="#a33")
+            status.configure(text="Not installed: %s" % exc, fg=red)
             btn.config(state="normal")
             return
-        status.configure(text="Installed. AgentGuard is running and starts by itself from now on.\n%s" % exe)
+        status.configure(text="AgentGuard %s is installed and running. It starts by itself from now on." % VERSION, fg=blue)
+        btn.config(text="Close", command=root.destroy, state="normal")
         root.update()
         if launch_var.get():
             try:
                 subprocess.Popen([str(exe)])
-            except Exception:
+            except OSError:
                 pass
-        btn.config(state="normal")
 
-    btn = tk.Button(root, text="Install", width=16, command=do_install)
-    btn.pack(anchor="w", padx=24, pady=(14, 0))
-
-    tk.Label(root, text="No admin needed. Installs for the current user only.",
-             fg="#888").pack(anchor="w", padx=24, pady=(14, 0))
+    btn = button(body, "Install", do_install, blue, "white", dark)
+    btn.pack(anchor="w")
     root.mainloop()
 
 

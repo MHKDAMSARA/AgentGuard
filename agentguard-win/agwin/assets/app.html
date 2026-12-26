@@ -7,20 +7,21 @@
 <style>
   :root{
     color-scheme:light dark;
-    --bg:#eef2f0; --surface:#fff; --ink:#15211d; --muted:#586963; --line:#d8e0dc; --hover:#f3f7f5;
-    --accent:#0f6a54; --on-accent:#fff; --blocked:#b0281d; --alert:#855600; --code:#f1f5f3;
-    --band:#0f4d3e; --band-ink:#f0faf6; --band-soft:#b4d9cc;
+    --bg:#f1f6fe; --surface:#fff; --ink:#10203a; --muted:#53627a; --line:#d7e3f6; --hover:#eaf2ff;
+    --accent:#0b57d0; --on-accent:#fff; --soft:#e2edff; --blocked:#b3261e; --alert:#855600; --code:#f1f6fe;
+    --band:#0b57d0; --band-2:#2f83ff; --band-ink:#fff; --band-soft:#d5e5ff;
     --text:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
     --display:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;
     --mono:"Cascadia Code",Consolas,ui-monospace,monospace;
   }
   @media (prefers-color-scheme:dark){ :root{
-    --bg:#101715; --surface:#18211e; --ink:#e4ece9; --muted:#96a8a1; --line:#2a3632; --hover:#1f2a26;
-    --accent:#62cba9; --on-accent:#08201a; --blocked:#ff8f7f; --alert:#e5b44c; --code:#111916;
+    --bg:#0b1424; --surface:#121f36; --ink:#e6eefc; --muted:#9db0cf; --line:#22365a; --hover:#1a2b49;
+    --accent:#8ab8ff; --on-accent:#06204d; --soft:#1b3157; --blocked:#ff9489; --alert:#e9ba5a; --code:#0d182b;
+    --band:#0a46a8; --band-2:#1c66d8;
   } }
-  body.paused{--band:#6a4700; --band-ink:#fff8e8; --band-soft:#f0d8a2;}
-  body.stopped{--band:#8a2018; --band-ink:#fff3f1; --band-soft:#f7c6c0;}
-  body.idle{--band:#3f4f4a; --band-soft:#c6d3ce;}
+  body.paused{--band:#7a5200; --band-2:#956600; --band-soft:#f7e3b8;}
+  body.stopped{--band:#a3231b; --band-2:#bd372d; --band-soft:#ffd9d4;}
+  body.idle{--band:#445774; --band-2:#5a6f8f;}
   *{box-sizing:border-box}
   [hidden]{display:none !important}
   html,body{height:100%}
@@ -31,14 +32,15 @@
   :focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
 
   /* left side */
-  .rail{width:196px;flex:none;display:flex;flex-direction:column;padding:22px 12px 16px;border-right:1px solid var(--line);}
-  .brand{display:flex;align-items:center;gap:9px;padding:0 10px 22px;font:600 16px/1 var(--display);}
-  .brand svg{width:22px;height:24px;color:var(--accent);}
-  nav{display:flex;flex-direction:column;gap:2px;}
-  nav button{border:0;background:none;text-align:left;padding:8px 10px;border-radius:6px;color:var(--muted);}
+  .rail{width:216px;flex:none;display:flex;flex-direction:column;padding:22px 14px 16px;background:var(--surface);border-right:1px solid var(--line);}
+  .brand{display:flex;align-items:center;gap:10px;padding:0 10px 24px;font:600 18px/1 var(--display);}
+  .brand svg{width:28px;height:28px;}
+  nav{display:flex;flex-direction:column;gap:4px;}
+  nav button{display:flex;align-items:center;gap:12px;border:0;background:none;text-align:left;padding:10px 12px;border-radius:8px;color:var(--muted);}
   nav button:hover{background:var(--hover);color:var(--ink);}
-  nav button[aria-current]{background:var(--surface);color:var(--ink);font-weight:600;}
-  .rail footer{margin-top:auto;padding:0 10px;color:var(--muted);font-size:12px;}
+  nav button[aria-current]{background:var(--accent);color:var(--on-accent);font-weight:600;}
+  .icon{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.700;stroke-linecap:round;stroke-linejoin:round;}
+  .rail footer{margin-top:auto;padding:0 12px;color:var(--muted);font-size:12px;}
   .rail footer span{display:block;}
 
   main{flex:1;min-width:0;overflow:auto;padding:22px 28px 36px;}
@@ -48,29 +50,36 @@
           border:1px solid var(--accent);border-radius:8px;}
 
   /* is this PC protected? */
-  .band{display:flex;align-items:center;gap:20px;padding:24px 26px;border-radius:12px;background:var(--band);color:var(--band-ink);}
-  .band svg{width:44px;height:50px;flex:none;}
+  .band{display:flex;align-items:center;flex-wrap:wrap;gap:20px 26px;padding:28px 30px;border-radius:14px;color:var(--band-ink);
+        background:linear-gradient(100deg,var(--band),var(--band-2));}
+  .band svg{width:92px;height:92px;flex:none;}
   .band .off-mark{display:none}
   body.paused .band .on-mark,body.stopped .band .on-mark,body.idle .band .on-mark{display:none}
   body.paused .band .off-mark,body.stopped .band .off-mark,body.idle .band .off-mark{display:inline}
-  .band h1{font:600 27px/1.2 var(--display);letter-spacing:-.01em;}
+  .band h1{font:600 30px/1.2 var(--display);letter-spacing:-.01em;}
   .band p{margin-top:4px;color:var(--band-soft);}
-  .band div{flex:1;min-width:0;}
-  .band button{flex:none;padding:8px 20px;border-radius:7px;border:1px solid var(--band-soft);background:none;color:var(--band-ink);font-weight:600;}
-  .band button:hover{background:rgba(255,255,255,.12);}
+  .band .say{flex:1;min-width:250px;}
+  .band #toggleBtn{margin-top:14px;padding:7px 22px;border-radius:7px;border:0;background:#fff;color:var(--band);font-weight:600;}
+  .band #toggleBtn:hover{background:var(--band-soft);}
   .band button:focus-visible{outline-color:var(--band-ink);}
-  body.paused .band button,body.stopped .band button{background:var(--band-ink);color:var(--band);border-color:var(--band-ink);}
 
-  .counts{display:flex;margin:6px 0 20px;}
-  .counts button{display:flex;align-items:baseline;gap:9px;padding:12px 26px;border:0;border-left:1px solid var(--line);background:none;color:var(--muted);}
-  .counts button:first-child{border-left:0;}
-  .counts button:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px;}
-  .counts b{font:600 22px/1 var(--display);font-variant-numeric:tabular-nums;color:var(--ink);}
-  .counts .has-blocked b{color:var(--blocked);}
+  .counts{display:flex;flex:none;}
+  .counts button{padding:6px 22px;border:0;border-left:1px solid rgba(255,255,255,.35);background:none;color:var(--band-soft);text-align:left;}
+  .counts button:hover{color:var(--band-ink);text-decoration:underline;text-underline-offset:3px;}
+  .counts b{display:block;font:600 30px/1.2 var(--display);font-variant-numeric:tabular-nums;color:var(--band-ink);}
+
+  /* what is being guarded */
+  .areas{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:16px 0;}
+  .area{display:flex;flex-direction:column;align-items:flex-start;padding:15px 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface);text-align:left;}
+  .area:hover{border-color:var(--accent);}
+  .area i{display:grid;place-items:center;width:36px;height:36px;margin-bottom:11px;border-radius:9px;background:var(--soft);color:var(--accent);}
+  .area strong{font-weight:600;}
+  .area small{color:var(--muted);font-size:13px;}
+  body:not(.on) .area i{background:var(--hover);color:var(--muted);}
 
   .cols{display:grid;grid-template-columns:minmax(0,1fr) 288px;gap:18px;align-items:start;}
   .side{display:grid;gap:18px;}
-  .panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden;}
+  .panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden;}
   .panel > header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 18px;border-bottom:1px solid var(--line);}
   .panel h2{font:600 15px/1.3 var(--display);}
   .panel .body{padding:14px 18px;}
@@ -113,7 +122,7 @@
   .tools{display:flex;flex-wrap:wrap;gap:8px 6px;align-items:center;margin-bottom:14px;}
   .chip{padding:5px 13px;border-radius:99px;border:1px solid var(--line);background:none;color:var(--muted);}
   .chip:hover{color:var(--ink);}
-  .chip[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg);}
+  .chip[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--on-accent);}
   input[type=text],input[type=search]{padding:6px 11px;border:1px solid var(--line);border-radius:6px;background:var(--surface);min-width:0;}
   .tools input{margin-left:auto;width:230px;}
 
@@ -134,28 +143,36 @@
   #trustText code{font:12.5px/1.5 var(--mono);background:var(--code);border-radius:4px;padding:1px 5px;}
 
   dialog{width:min(540px,calc(100vw - 48px));padding:22px 24px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);}
-  dialog::backdrop{background:rgba(6,14,11,.55);}
+  dialog::backdrop{background:rgba(6,18,42,.55);}
   dialog h2{font:600 19px/1.3 var(--display);margin-bottom:10px;}
   dialog pre{margin:0 0 10px;max-height:190px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--code);border-radius:6px;padding:10px 12px;font:12.5px/1.5 var(--mono);}
   dialog form{display:flex;justify-content:flex-end;gap:8px;margin-top:18px;}
 
-  @media (max-width:1020px){ .cols{grid-template-columns:minmax(0,1fr)} main{padding-left:20px;padding-right:20px} }
+  @media (max-width:1080px){ .areas{grid-template-columns:repeat(2,minmax(0,1fr))} .cols{grid-template-columns:minmax(0,1fr)} main{padding-left:20px;padding-right:20px} }
   @media (prefers-reduced-motion:reduce){ *{transition:none !important} }
   @media (forced-colors:active){ .live.on,.switch input:checked{forced-color-adjust:none} .band{border:1px solid} }
 </style>
 </head>
 <body class="idle">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <symbol id="shield" viewBox="0 0 44 50"><path d="M22 2 41 9v15c0 12-8 19.500-19 24C11 43.500 3 36 3 24V9z" fill="currentColor" fill-opacity=".16" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/></symbol>
+  <symbol id="shield" viewBox="0 0 64 64"><path d="M32 2 57 11v20c0 16-10.500 26-25 31C17.500 57 7 47 7 31V11z" fill="currentColor"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></symbol>
+  <symbol id="i-reports" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/></symbol>
+  <symbol id="i-command" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM7 9l3 3-3 3M13 15h4"/></symbol>
+  <symbol id="i-secret" viewBox="0 0 24 24"><path d="M5 11h14v9H5zM8 11V8a4 4 0 0 1 8 0v3M12 15v2"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3z"/></symbol>
+  <symbol id="i-web" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3.500 6 3.500 9s-.5 6-3.500 9c-3-3-3.500-6-3.500-9S9 6 12 3z"/></symbol>
 </svg>
 
 <div class="rail">
-  <div class="brand"><svg aria-hidden="true"><use href="#shield"/></svg>AgentGuard</div>
+  <div class="brand"><svg viewBox="0 0 64 64" aria-hidden="true" style="color:var(--accent)"><use href="#shield"/><path d="m20 32 9 9 16-18" fill="none" stroke="var(--surface)" stroke-width="6.500" stroke-linecap="round" stroke-linejoin="round"/></svg>AgentGuard</div>
   <nav aria-label="Pages">
-    <button type="button" data-page="home" id="tabHome" aria-current="page">Overview</button>
-    <button type="button" data-page="activity" id="tabActivity">Activity</button>
-    <button type="button" data-page="reports" id="tabReports">Reports</button>
-    <button type="button" data-page="settings" id="tabSettings">Settings</button>
+    <button type="button" data-page="home" id="tabHome" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#i-home"/></svg>Overview</button>
+    <button type="button" data-page="activity" id="tabActivity"><svg class="icon" aria-hidden="true"><use href="#i-activity"/></svg>Activity</button>
+    <button type="button" data-page="reports" id="tabReports"><svg class="icon" aria-hidden="true"><use href="#i-reports"/></svg>Reports</button>
+    <button type="button" data-page="settings" id="tabSettings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>Settings</button>
   </nav>
   <footer><span>Everything stays on this PC</span><span id="version"></span></footer>
 </div>
@@ -167,17 +184,18 @@
 
     <section id="homePage">
       <div class="band">
-        <svg viewBox="0 0 44 50" aria-hidden="true"><use href="#shield"/>
-          <path class="on-mark" d="m13.500 25 6 6L31 19" fill="none" stroke="currentColor" stroke-width="3.500" stroke-linecap="round" stroke-linejoin="round"/>
-          <path class="off-mark" d="M22 15v12m0 7v.1" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>
-        <div role="status"><h1 id="headline">Starting</h1><p id="subline"></p></div>
-        <button id="toggleBtn" type="button" hidden>Pause</button>
+        <svg viewBox="0 0 64 64" aria-hidden="true"><use href="#shield"/>
+          <path class="on-mark" d="m20 32 9 9 16-18" fill="none" stroke="var(--band)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+          <path class="off-mark" d="M32 18v17m0 10v.1" fill="none" stroke="var(--band)" stroke-width="6.500" stroke-linecap="round"/></svg>
+        <div class="say"><div role="status"><h1 id="headline">Starting</h1><p id="subline"></p></div>
+          <button id="toggleBtn" type="button" hidden>Pause</button></div>
+        <div class="counts">
+          <button type="button" data-filter="blocked"><b id="s-blocked">0</b> blocked</button>
+          <button type="button" data-filter="alert"><b id="s-alerts">0</b> noted</button>
+          <button type="button" data-filter="allowed"><b id="s-allowed">0</b> allowed</button>
+        </div>
       </div>
-      <div class="counts">
-        <button type="button" data-filter="blocked" id="c-blocked"><b id="s-blocked">0</b> blocked</button>
-        <button type="button" data-filter="alert"><b id="s-alerts">0</b> noted</button>
-        <button type="button" data-filter="allowed"><b id="s-allowed">0</b> allowed</button>
-      </div>
+      <div class="areas" id="areas"></div>
       <div class="cols">
         <section class="panel">
           <header><h2>Stopped, or you were asked</h2></header>
@@ -238,7 +256,7 @@
             <p class="note">What you allowed is listed on the Overview page, where you can remove it.</p>
           </div>
         </section>
-        <section class="panel"><header><h2>Options</h2></header><div id="options"></div></section>
+        <section class="panel"><header><h2>Options</h2><button class="btn" id="testAlert" type="button">Show a test alert</button></header><div id="options"></div></section>
       </div>
     </section>
   </div>
@@ -256,26 +274,14 @@ const PAGES = ["home", "activity", "reports", "settings"];
 const state = { filter: "main", agents: [], allowed: [], events: [], drawn: {} };
 
 // The rules in everyday words. The exact rule text stays in the details of each row.
-const RULES = {
-  destructive_command: "Deletes or changes things that are hard to undo",
-  sensitive_path: "Touches passwords, keys or other secret files",
-  network_egress: "Contacts a website you have not allowed",
-  download_and_execute: "Downloads something and runs it",
-  credential_theft_tool: "Uses a tool that steals passwords",
-  defense_evasion: "Turns off Windows protection",
-  guard_protection: "Tries to change AgentGuard itself",
-  write_outside_project: "Writes outside the project folder",
-  system_path_write: "Writes into a Windows folder",
-  protected_folder: "Touches a folder you protected",
-  policy_custom: "Matches one of your own rules",
-  policy_custom_path: "Touches a path you blocked",
-  recursive_delete: "Deletes a whole folder",
-  package_install: "Installs a package",
-  registry_change: "Changes the Windows registry",
-  service_or_task_change: "Changes a service or scheduled task",
-  execution_policy: "Changes which scripts may run",
-  obfuscation: "Hides what it does",
-};
+const RULES = {}; /* filled by app.py from alerts.py */
+// The first rule of a block decides where it is counted; everything else is a command.
+const AREAS = [
+  { icon: "command", title: "Dangerous commands", rules: null },
+  { icon: "secret", title: "Passwords and keys", rules: ["sensitive_path"] },
+  { icon: "folder", title: "Your folders and Windows", rules: ["protected_folder", "system_path_write", "write_outside_project", "policy_custom_path"] },
+  { icon: "web", title: "Websites", rules: ["network_egress"] },
+];
 const PROGRAMS = {
   "claude.exe": "Claude Code", "claude-code.exe": "Claude Code", "code.exe": "VS Code", "copilot-runtime.exe": "GitHub Copilot",
   "copilot.exe": "GitHub Copilot", "agy.exe": "Google Antigravity", "codex.exe": "Codex", "gemini.exe": "Gemini CLI",
@@ -363,7 +369,8 @@ function eventRow(ev, open) {
   what.append(el("strong", "", titleOf(ev)));
   s.append(what);
   if (ev.target) s.append(el("code", "", ev.target));
-  d.append(s, el("p", "why", ev.reason || ""));
+  const by = state.agents.find(a => a.id === (ev.detail && ev.detail.agent));
+  d.append(s, el("p", "why", (by ? by.title + ". " : "") + (ev.reason || "")));
   d.open = open;
   d.dataset.key = ev.hash || ev.ts + ev.target;
   row.append(t, d);
@@ -404,6 +411,18 @@ function drawAgents(running) {
   }) : [el("p", "empty", "No AI agent found yet. New ones are added by themselves.")]);
   return names;
 }
+function drawAreas(on, counts) {
+  const named = AREAS.flatMap(a => a.rules || []);
+  const list = AREAS.map(a => Object.entries(counts).reduce((n, [rule, c]) => n + ((a.rules ? a.rules.includes(rule) : !named.includes(rule)) ? c : 0), 0));
+  draw("areas", [on, list], () => AREAS.map((a, i) => {
+    const b = el("button", "area"), icon = el("i");
+    b.type = "button";
+    icon.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-' + a.icon + '"/></svg>';
+    b.append(icon, el("strong", "", a.title), el("small", "", (on ? "Guarded" : "Not guarded now") + (list[i] ? ", " + list[i] + " blocked" : "")));
+    b.addEventListener("click", () => { state.filter = "blocked"; show("activity"); });
+    return b;
+  }));
+}
 function drawAllowed() {
   $("allowedCard").hidden = !state.allowed.length;
   draw("allowed", state.allowed, () => state.allowed.map(a => {
@@ -435,11 +454,11 @@ function render(r) {
   $("s-blocked").textContent = c.blocked || 0;
   $("s-alerts").textContent = c.alert || 0;
   $("s-allowed").textContent = c.allowed || 0;
-  $("c-blocked").classList.toggle("has-blocked", c.blocked > 0);
+  drawAreas(!state.stopped && !state.paused && !!st.active, st.blocked_rules || {});
 
   if (state.stopped) mode("stopped", "AgentGuard is not running", "AI agents are not being checked.", "Start");
-  else if (state.paused) mode("paused", "Paused", "AI agents are not being checked until you resume.", "Resume");
-  else if (st.active) mode("on", "AgentGuard is on", running.length ? "Watching " + join(running) + " since " + whenOf(st.session.started).text
+  else if (state.paused) mode("paused", "Protection is paused", "AI agents are not being checked until you resume.", "Resume");
+  else if (st.active) mode("on", "Protection is on", running.length ? "Watching " + join(running) + " since " + whenOf(st.session.started).text
     : "Waiting for an AI agent to start", "Pause");
   else mode("idle", "Nothing to show yet", "Start an AI agent and it appears here by itself.", "");
 
@@ -482,7 +501,7 @@ async function loadSettings() {
   draw("agents", s.agents, () => s.agents.map(a => toggle(a.title, a.on ? a.note : "", a.on, on => api("set_agent", a.id, on))));
   draw("options", [s.outside, s.notify, s.update_check], () => [
     toggle("Let agents write outside the project folder without asking", "", s.outside, on => api("set_option", "outside", on)),
-    toggle("Show a Windows notification when something is blocked", "", s.notify, on => api("set_option", "notify", on)),
+    toggle("Show an alert on the screen when something is blocked", "", s.notify, on => api("set_option", "notify", on)),
     toggle("Check once a day for a new version", "Asks github.com", s.update_check, on => api("set_option", "update_check", on))]);
   draw("folders", s.folders, () => s.folders.length ? s.folders.map(f => {
     const row = el("div", "line");
@@ -532,6 +551,7 @@ function wire() {
   for (const b of document.querySelectorAll("#filters .chip")) b.addEventListener("click", () => { state.filter = b.dataset.filter; drawActivity(); });
   $("search").addEventListener("input", drawActivity);
   $("updateBtn").addEventListener("click", () => api("open_download"));
+  $("testAlert").addEventListener("click", () => save(api("test_alert")));
   $("addFolder").addEventListener("click", () => save(api("add_folder")));
   $("siteForm").addEventListener("submit", e => {
     e.preventDefault();

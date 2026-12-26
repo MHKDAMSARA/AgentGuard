@@ -104,7 +104,8 @@ def _clip(value, n: int) -> str:
 class EventLog:
     """Writes each event to the global log and to the per-session log."""
 
-    def __init__(self, home: Path | str, session: str):
+    def __init__(self, home: Path | str, session: str, on_block=None):
+        self.on_block = on_block  # called with every blocked event
         self.home = Path(home)
         self.session = session
         self.session_file = state.session_events_file(home, session)
@@ -131,7 +132,13 @@ class EventLog:
         for path, waiting in self._waiting.items():
             with _lock_for(path):
                 waiting.append(ev)
-        return self.flush() or ev
+        written = self.flush() or ev
+        if decision == "blocked" and self.on_block:
+            try:
+                self.on_block(written)
+            except Exception:
+                pass  # the alert is extra
+        return written
 
     def flush(self) -> dict | None:
         """Write what is waiting. An event that cannot be written now is kept for the next call."""

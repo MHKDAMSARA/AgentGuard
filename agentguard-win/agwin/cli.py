@@ -577,6 +577,9 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "agent-hook":
         from . import hooks
         return hooks.main(rest)
+    if cmd == "alert":  # started by the guard when it blocked something
+        from . import alerts
+        return alerts.main(rest)
     handlers = {
         "run": cmd_run, "watch": cmd_watch, "guard": cmd_guard, "install": cmd_install,
         "uninstall": cmd_uninstall, "log": cmd_log, "dashboard": cmd_dashboard,

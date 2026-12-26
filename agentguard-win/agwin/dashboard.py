@@ -5,6 +5,7 @@ import json
 import re
 import secrets
 import threading
+from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -65,6 +66,9 @@ def build_state(home, sid: str | None = None) -> dict:
         # blocks and alerts must not scroll away behind hundreds of ordinary events
         "important": [e for e in events if e.get("decision") in ("blocked", "alert")][-200:],
         "agents": running_agents(events),
+        # each block counts once, under its first rule
+        "blocked_rules": Counter(((e.get("detail") or {}).get("rules") or [""])[0]
+                                 for e in events if e.get("decision") == "blocked"),
         "event_total": len(events),
         "report": report,
         "policy": {"allow_hosts": hosts, "source": source},
@@ -72,8 +76,9 @@ def build_state(home, sid: str | None = None) -> dict:
 
 
 class DashboardServer:
-    def __init__(self, home, sid: str | None = None, port: int = 8787):
+    def __init__(self, home, sid: str | None = None, port: int = 8787, on_block=None):
         self.home = Path(home)
+        self.on_block = on_block
         self.sid = sid
         self.httpd: ThreadingHTTPServer | None = None
         self.thread: threading.Thread | None = None
@@ -84,7 +89,7 @@ class DashboardServer:
         self.requested_port = port
 
     def start(self) -> "DashboardServer":
-        home, sid = self.home, self.sid
+        home, sid, on_block = self.home, self.sid, self.on_block
         self.token = secrets.token_urlsafe(18)
         token = self.token
 
@@ -158,7 +163,7 @@ class DashboardServer:
                         return
                     # device mode: your own policy only, never one from the project folder
                     policy, _src = load_policy(meta.get("project"), home)
-                    log = EventLog(home, use_sid)
+                    log = EventLog(home, use_sid, on_block)
                     project = payload.get("project") if device else meta.get("project")
                     result = gateway.gate_request(payload, log, policy, project,
                                                   can_ask=device and payload.get("can_ask") is not False)

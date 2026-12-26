@@ -168,6 +168,7 @@ def main(argv):
         for payload in calls:
             if device:
                 payload["project"] = os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd")
+                payload["agent"] = "claude"
             try:
                 v = ask_gate(url, payload)
             except OSError as exc:

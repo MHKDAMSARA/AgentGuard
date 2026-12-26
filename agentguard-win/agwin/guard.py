@@ -133,10 +133,12 @@ def guard_session(home=None, port: int = DEFAULT_PORT, dashboard: bool = True,
                   quiet: bool = False, max_seconds: float | None = None,
                   notify: bool = False, heuristic: bool = True, sync_hooks: bool = False) -> dict:
     home = state.ensure_dirs(home or state.ag_home())
-    notifier = None
+    notifier = on_block = None
     if notify:
+        from .alerts import Alerts
         from .notify import toast
         notifier = lambda title, message: settings.load(home)["notify"] and toast(title, message)
+        on_block = Alerts(home, lambda: settings.load(home)["notify"])
     try:
         policy, policy_source = load_policy(None, home)
     except PolicyError as exc:
@@ -151,7 +153,7 @@ def guard_session(home=None, port: int = DEFAULT_PORT, dashboard: bool = True,
     sid = state.new_session_id()
     sdir = state.session_dir(home, sid)
     sdir.mkdir(parents=True, exist_ok=True)
-    log = EventLog(home, sid)
+    log = EventLog(home, sid, on_block)
     started = iso_now()
     t0 = time.time()
     meta = {
@@ -167,7 +169,7 @@ def guard_session(home=None, port: int = DEFAULT_PORT, dashboard: bool = True,
     dash: DashboardServer | None = None
     if dashboard:
         try:
-            dash = DashboardServer(home, sid, port).start()
+            dash = DashboardServer(home, sid, port, on_block).start()
             meta["dashboard_url"] = dash.view_url
         except Exception as exc:
             log.emit("system", target="dashboard", decision="alert",

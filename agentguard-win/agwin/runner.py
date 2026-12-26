@@ -125,9 +125,11 @@ def run_session(project, command, home=None, port: int = state.DEFAULT_PORT,
     """spawn(command, project, sid, gate_url) may start the agent some other way, e.g. as
     another user (see isolate.py). It returns an aslogon.UserProcess, still suspended."""
     home = state.ensure_dirs(home or state.ag_home())
-    notifier = None
+    notifier = on_block = None
     if notify:
+        from .alerts import Alerts
         from .notify import toast
+        on_block = Alerts(home)
         notifier = lambda title, message: toast(title, message)
     project = validate_project(project)
     if not command:
@@ -154,7 +156,7 @@ def run_session(project, command, home=None, port: int = state.DEFAULT_PORT,
     if sdir.exists():
         raise ValueError("session id already exists: %s" % sid)
     sdir.mkdir(parents=True, exist_ok=True)
-    log = EventLog(home, sid)
+    log = EventLog(home, sid, on_block)
     started = iso_now()
     t0 = time.time()
     meta = {
@@ -181,7 +183,7 @@ def run_session(project, command, home=None, port: int = state.DEFAULT_PORT,
     dash: DashboardServer | None = None
     if dashboard:
         try:
-            dash = DashboardServer(home, sid, port).start()
+            dash = DashboardServer(home, sid, port, on_block).start()
             meta["dashboard_url"] = dash.view_url
         except Exception as exc:
             log.emit("system", target="dashboard", decision="alert",

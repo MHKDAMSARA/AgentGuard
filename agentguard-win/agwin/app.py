@@ -1,11 +1,13 @@
 """AgentGuard desktop application (pywebview window with a minimal local UI)."""
 from __future__ import annotations
 
+import json
 import os
+import sys
 
 from pathlib import Path
 
-from . import claude_hook, guard, hooks, policy, scanner, settings, state
+from . import alerts, claude_hook, guard, hooks, policy, scanner, settings, state
 from .dashboard import build_state
 from .events import read_session_events, iso_now
 
@@ -75,6 +77,13 @@ class Api:
                 settings.save(self.home, **{name: bool(on)})
             return {"ok": True}
         except (OSError, ValueError, policy.PolicyError) as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def test_alert(self):
+        try:
+            alerts.show_sample(self.home)
+            return {"ok": True}
+        except OSError as exc:
             return {"ok": False, "error": str(exc)}
 
     def add_website(self, host):
@@ -199,13 +208,45 @@ def _dark_mode() -> bool:
         return False
 
 
+def page() -> str:
+    """The window's HTML with the rule names filled in."""
+    html = (ASSETS / "app.html").read_text(encoding="utf-8")
+    return html.replace("const RULES = {};", "const RULES = %s;" % json.dumps(alerts.RULES), 1)
+
+
+def _show_open_window() -> bool:
+    """Bring the window to the front when the app is open already."""
+    if not getattr(sys, "frozen", False):
+        return False
+    import ctypes
+    import ctypes.wintypes as wt
+    from . import winproc
+    user32 = ctypes.WinDLL("user32")
+    user32.FindWindowExW.restype = wt.HWND
+    hwnd = None
+    while True:
+        hwnd = user32.FindWindowExW(None, wt.HWND(hwnd), None, "AgentGuard")
+        if not hwnd:
+            return False
+        pid = wt.DWORD()
+        user32.GetWindowThreadProcessId(wt.HWND(hwnd), ctypes.byref(pid))
+        if user32.IsWindowVisible(wt.HWND(hwnd)) and \
+                os.path.normcase(winproc.image_path(pid.value)) == os.path.normcase(sys.executable):
+            if user32.IsIconic(wt.HWND(hwnd)):
+                user32.ShowWindow(wt.HWND(hwnd), 9)  # restore
+            user32.SetForegroundWindow(wt.HWND(hwnd))
+            return True
+
+
 def run_app(home=None) -> int:
+    if _show_open_window():
+        return 0
     import webview
 
     home = state.ensure_dirs(home or state.ag_home())
-    html = (ASSETS / "app.html").read_text(encoding="utf-8")
+    html = page()
     api = Api(home)
     webview.create_window("AgentGuard", html=html, js_api=api, width=1180, height=820,
-                          min_size=(900, 620), background_color="#101715" if _dark_mode() else "#eef2f0")
+                          min_size=(900, 620), background_color="#0b1424" if _dark_mode() else "#f1f6fe")
     webview.start()
     return 0

@@ -405,12 +405,6 @@ class Monitor:
                         rules=[f["rule"] for f in v.findings], cmd=cmd[:1000],
                         **({"allow": option} if option else {}),
                     )
-                    if self.notify:
-                        try:
-                            self.notify("AgentGuard: blocked an AI action",
-                                        "Killed: " + (cmd[:160] if cmd else name))
-                        except Exception:
-                            pass
                 else:
                     self.log.emit(
                         "enforcement", target=cmd, decision="alert",

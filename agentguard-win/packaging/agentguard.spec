@@ -11,7 +11,8 @@ datas = [(os.path.join(ROOT, "agwin", "assets"), "agwin/assets"),
 
 def program(script, name, console):
     a = Analysis([script], pathex=[ROOT], datas=datas, hiddenimports=["webview"])
-    return a, EXE(PYZ(a.pure), a.scripts, [], exclude_binaries=True, name=name, console=console, upx=False)
+    return a, EXE(PYZ(a.pure), a.scripts, [], exclude_binaries=True, name=name, console=console, upx=False,
+                  icon=os.path.join(SPECPATH, "agentguard.ico"))
 
 
 a1, cli = program(os.path.join(ROOT, "ag.py"), "ag", True)

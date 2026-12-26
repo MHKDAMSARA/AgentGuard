@@ -321,8 +321,12 @@ Every event has exactly: `ts`, `session`, `type`, `target`, `decision`, `reason`
 Old (pre-0.5.0) logs are un-chained and will not verify. The chain detects edits with
 the tool; a same-user attacker who re-hashes the whole chain is still possible (no
 external anchor yet). Decisions: `info`, `allowed`, `alert`, `blocked`.
-`--notify` shows a Windows toast (WinRT, falling back to a WinForms balloon tip) when
-an action is blocked or an out-of-scope access alert fires.
+`--notify` (always on for the installed guard) opens a small alert in the corner of the screen
+when something is blocked: which agent, why, and the command. It closes by itself after 15
+seconds, but not while you are away from the PC. The same thing blocked again within 30 seconds
+is shown once. Switch it off, or try it, under Settings > Options in the app. When you are asked
+instead of a block, the agent asks you itself and there is no alert. Out-of-scope access and new
+versions are shown as a normal Windows notification.
 File contents, prompts and full URLs with query strings are not written to the log
 (command targets are clipped to 300 chars).
 
