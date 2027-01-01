@@ -1,0 +1,25 @@
+allow_hosts:
+  - api.anthropic.com
+  - claude.ai
+  - claude.com
+  - platform.claude.com
+  - sso.claude.com
+  - hcaptcha.com
+  - "*.hcaptcha.com"
+  - challenges.cloudflare.com
+  - mcp-proxy.anthropic.com
+  - downloads.claude.ai
+  - storage.googleapis.com
+  - registry.npmjs.org
+  - bridge.claudeusercontent.com
+  - "*.frame.claudeusercontent.com"
+  - github.com
+  - api.github.com
+  - raw.githubusercontent.com
+  - "*-review.googlesource.com"
+  - http-intake.logs.us5.datadoghq.com
+  - browser-intake-us5.datadoghq.com
+  - code.claude.com
+  - formulae.brew.sh
+
+resolve: {}

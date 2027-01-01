@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentGuard - live view</title>
+<style>
+  :root{
+    --bg:#0a0f1c; --panel:#111a2e; --panel2:#0e1628; --line:#1f2c47; --text:#e6ecfa;
+    --muted:#8a97b8; --green:#39d98a; --red:#ff5d6c; --amber:#ffb224; --blue:#5aa7ff;
+    --purple:#b48cff; --mono: ui-monospace, "Cascadia Code", Consolas, "Courier New", monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{background:
+      radial-gradient(1200px 620px at 8% -10%, #17284a 0%, transparent 55%),
+      radial-gradient(1000px 520px at 105% 0%, #1b1a3e 0%, transparent 50%),
+      var(--bg);
+    color:var(--text); font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    min-height:100vh; padding:22px 26px 30px;}
+  a{color:var(--blue)}
+  .top{display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-bottom:18px}
+  .brand{display:flex; align-items:center; gap:14px}
+  .logo{width:48px;height:48px;border-radius:14px;background:linear-gradient(145deg,#15335a,#0e2242);
+        border:1px solid #274b75; display:grid; place-items:center; box-shadow:0 8px 22px rgba(0,0,0,.35)}
+  .logo svg{width:28px;height:28px}
+  h1{font-size:22px; margin:0; letter-spacing:.3px; font-weight:650}
+  h1 span{color:var(--green); font-weight:500}
+  .tag{margin:2px 0 0;color:var(--muted);font-size:12.5px}
+  .head-right{display:flex; align-items:center; gap:10px; flex-wrap:wrap}
+  .pill{display:inline-flex; align-items:center; gap:7px; font-size:11.5px; font-weight:700;
+        letter-spacing:.08em; padding:6px 11px; border-radius:999px; border:1px solid var(--line);
+        background:var(--panel2); color:var(--muted)}
+  .pill i{width:8px;height:8px;border-radius:50%; background:var(--muted); display:inline-block}
+  .pill.live{color:var(--green); border-color:#1d5c45}
+  .pill.live i{background:var(--green); box-shadow:0 0 0 4px rgba(57,217,138,.16); animation:pulse 1.4s infinite}
+  .pill.done{color:var(--muted)}
+  .pill.err{color:var(--red); border-color:#6b2832}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+  .sid{font-family:var(--mono); font-size:12px; color:var(--muted); background:var(--panel2);
+       border:1px solid var(--line); padding:6px 10px; border-radius:8px}
+  .kpis{display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:12px; margin-bottom:14px}
+  .kpi{background:linear-gradient(180deg,#131d34,#101829); border:1px solid var(--line); border-radius:14px;
+       padding:13px 15px 12px; position:relative; overflow:hidden}
+  .kpi:before{content:""; position:absolute; left:0; top:0; bottom:0; width:3px; background:var(--line)}
+  .kpi.red:before{background:var(--red)} .kpi.amber:before{background:var(--amber)}
+  .kpi.green:before{background:var(--green)} .kpi.blue:before{background:var(--blue)}
+  .kpi.purple:before{background:var(--purple)}
+  .kpi .num{font-size:27px;font-weight:700; line-height:1.1; font-variant-numeric:tabular-nums}
+  .kpi .lbl{font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.09em; margin-top:5px}
+  .kpi.red .num{color:var(--red)} .kpi.amber .num{color:var(--amber)}
+  .kpi.green .num{color:var(--green)} .kpi.blue .num{color:var(--blue)}
+  .kpi.purple .num{color:var(--purple)}
+  .grid{display:grid; grid-template-columns:minmax(0,1.65fr) minmax(300px,.85fr); gap:14px; align-items:start}
+  .panel{background:var(--panel); border:1px solid var(--line); border-radius:16px; overflow:hidden}
+  .panel-head{padding:14px 16px 0; display:flex; justify-content:space-between; gap:10px; align-items:center; flex-wrap:wrap}
+  .panel h2{font-size:13px; text-transform:uppercase; letter-spacing:.1em; color:#aebbd8; margin:0; font-weight:650}
+  .panel-body{padding:12px 16px 16px}
+  .side{display:flex; flex-direction:column; gap:14px}
+  .filters{display:flex; flex-wrap:wrap; gap:6px; padding-bottom:10px}
+  .search{background:#0e1628; border:1px solid var(--line); color:var(--text); border-radius:8px;
+          padding:5px 9px; font-size:12px; font-family:inherit; width:170px; margin-bottom:10px}
+  .btn-export{background:#17304f; color:#cfe0ff; border:1px solid #2d4f7d; border-radius:8px;
+          padding:5px 10px; font-size:12px; cursor:pointer; font-family:inherit; margin:0 0 10px 6px}
+  .filters button{background:transparent; color:var(--muted); border:1px solid var(--line); border-radius:999px;
+      padding:4px 10px; font-size:11.5px; cursor:pointer; font-family:inherit}
+  .filters button:hover{color:var(--text); border-color:#33507c}
+  .filters button.on{background:#1a2a48; color:var(--text); border-color:#3b5f99}
+  .feed{padding:4px 14px 14px; max-height:calc(100vh - 250px); min-height:220px; overflow:auto}
+  .ev{border:1px solid var(--line); border-left:3px solid #33415f; background:var(--panel2);
+      border-radius:10px; padding:9px 12px; margin-top:8px}
+  .ev.blocked{border-left-color:var(--red); background:#1b1119}
+  .ev.alert{border-left-color:var(--amber); background:#1b1813}
+  .ev.allowed{border-left-color:var(--green)}
+  .ev-top{display:flex; align-items:center; gap:8px; margin-bottom:4px}
+  .ev-time{font-family:var(--mono); font-size:11px; color:var(--muted)}
+  .ev-type{font-size:10.5px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted)}
+  .badge{font-size:10px; font-weight:750; letter-spacing:.06em; border-radius:5px; padding:2px 6px; border:1px solid transparent}
+  .b-blocked{color:var(--red); background:rgba(255,93,108,.12); border-color:rgba(255,93,108,.35)}
+  .b-alert{color:var(--amber); background:rgba(255,178,36,.12); border-color:rgba(255,178,36,.32)}
+  .b-allowed{color:var(--green); background:rgba(57,217,138,.1); border-color:rgba(57,217,138,.28)}
+  .b-info{color:var(--blue); background:rgba(90,167,255,.1); border-color:rgba(90,167,255,.25)}
+  .ev-target{font-family:var(--mono); font-size:12px; color:#d6e2fb; overflow-wrap:anywhere; white-space:pre-wrap}
+  .ev-reason{font-size:12px; color:var(--muted); margin-top:3px; overflow-wrap:anywhere}
+  .empty{color:var(--muted); font-size:13px; padding:26px 6px; text-align:center}
+  .more{color:var(--muted); font-size:11.5px; text-align:center; padding:10px}
+  dl.info{margin:0; display:grid; grid-template-columns:104px 1fr; gap:7px 10px; font-size:12.5px}
+  dl.info dt{color:var(--muted)} dl.info dd{margin:0; overflow-wrap:anywhere; font-family:var(--mono); font-size:11.5px}
+  .host-chips{display:flex; flex-wrap:wrap; gap:5px}
+  .chip{font-family:var(--mono); font-size:11px; padding:3px 7px; border-radius:6px;
+        background:#10203a; border:1px solid #223a61; color:#b7cbef}
+  .muted{color:var(--muted); font-size:11.5px; margin:9px 0 0; overflow-wrap:anywhere}
+  .rep-sum{display:flex; gap:8px; align-items:baseline; margin:0 0 8px}
+  .rep-sum b{font-size:22px}
+  .finding{border:1px solid var(--line); border-radius:9px; padding:8px 10px; margin-top:7px; background:var(--panel2)}
+  .finding .f-head{display:flex; gap:7px; align-items:center; flex-wrap:wrap; margin-bottom:3px}
+  .finding .f-rule{font-family:var(--mono); font-size:11px; color:var(--muted)}
+  .finding .f-msg{font-size:12.5px}
+  .finding .f-loc{font-family:var(--mono); font-size:11px; color:var(--blue); margin-top:2px; overflow-wrap:anywhere}
+  .finding .f-ex{font-family:var(--mono); font-size:11px; color:var(--muted); margin-top:3px; overflow-wrap:anywhere}
+  .review-notes{margin:8px 0; padding:8px 10px; border:1px dashed var(--line); border-radius:8px}
+  .review-notes .f-msg{font-size:12px; margin-top:4px; color:#c7d3ee}
+  .sev-critical{color:#ff8a9a; border-color:#7b2b3a; background:rgba(255,93,108,.14)}
+  .sev-high{color:#ffb3a8; background:rgba(255,125,90,.12); border-color:rgba(255,125,90,.3)}
+  .sev-medium{color:var(--amber); background:rgba(255,178,36,.12); border-color:rgba(255,178,36,.3)}
+  .sev-low{color:#9ac7ff; background:rgba(90,167,255,.1); border-color:rgba(90,167,255,.25)}
+  .sev-info{color:var(--muted); background:rgba(138,151,184,.1); border-color:rgba(138,151,184,.25)}
+  footer{color:#657392; font-size:11.5px; text-align:center; margin-top:22px}
+  @media (max-width:1050px){ .kpis{grid-template-columns:repeat(3,1fr)} .grid{grid-template-columns:1fr} .feed{max-height:55vh} }
+  @media (max-width:620px){ .kpis{grid-template-columns:repeat(2,1fr)} body{padding:14px} }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="logo" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#39d98a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 2.5 20 5.5v6.2c0 4.9-3.4 8.4-8 10.3-4.6-1.9-8-5.4-8-10.3V5.5l8-3z"/>
+        <path d="m8.6 12.1 2.4 2.4 4.5-4.7"/>
+      </svg>
+    </div>
+    <div>
+      <h1>AgentGuard <span>W</span></h1>
+      <p class="tag">whole-device guard for local AI agents &middot; live session view</p>
+    </div>
+  </div>
+  <div class="head-right">
+    <span id="conn" class="pill"><i></i> CONNECTING</span>
+    <span id="sid" class="sid">session -</span>
+  </div>
+</header>
+
+<main>
+  <section class="kpis">
+    <div class="kpi red"><div class="num" id="k-blocked">0</div><div class="lbl">Blocked</div></div>
+    <div class="kpi amber"><div class="num" id="k-alert">0</div><div class="lbl">Alerts</div></div>
+    <div class="kpi green"><div class="num" id="k-allowed">0</div><div class="lbl">Allowed</div></div>
+    <div class="kpi blue"><div class="num" id="k-files">0</div><div class="lbl">File changes</div></div>
+    <div class="kpi purple"><div class="num" id="k-findings">&ndash;</div><div class="lbl">Scan findings</div></div>
+  </section>
+
+  <div class="grid">
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Event timeline</h2>
+        <div class="filters" id="filters"></div>
+        <div style="display:flex;align-items:flex-start">
+          <input class="search" id="q" type="search" placeholder="Search events...">
+          <button class="btn-export" id="exportBtn" type="button">Export JSON</button>
+        </div>
+      </div>
+      <div class="feed" id="feed"><div class="empty">Waiting for agent activity&hellip;</div></div>
+    </section>
+
+    <aside class="side">
+      <section class="panel">
+        <div class="panel-head"><h2>Session</h2></div>
+        <div class="panel-body"><dl class="info" id="sessionInfo"></dl></div>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2>Policy allowlist</h2></div>
+        <div class="panel-body">
+          <div class="host-chips" id="hosts"></div>
+          <p class="muted" id="policySource"></p>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2>Post-build scan</h2></div>
+        <div class="panel-body" id="report"><p class="muted">The scan runs after the agent exits.</p></div>
+      </section>
+    </aside>
+  </div>
+</main>
+<footer>AgentGuard-W MVP &middot; local only &middot; detection is heuristic, not a guarantee</footer>
+
+<script>
+"use strict";
+const view = { data: null, filter: "all", q: "" };
+
+const FILTERS = [
+  ["all", "All"], ["blocked", "Blocked"], ["alert", "Alerts"], ["allowed", "Allowed"],
+  ["command", "Commands"], ["process", "Processes"], ["file", "Files"], ["network", "Network"]
+];
+
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined && text !== null) node.textContent = String(text);
+  return node;
+}
+
+function buildFilters() {
+  const box = document.getElementById("filters");
+  box.innerHTML = "";
+  for (const [key, label] of FILTERS) {
+    const b = el("button", view.filter === key ? "on" : "", label);
+    b.type = "button";
+    b.addEventListener("click", () => { view.filter = key; buildFilters(); render(); });
+    box.appendChild(b);
+  }
+}
+
+function timeOf(ts) {
+  const d = new Date(ts);
+  if (isNaN(d.getTime())) return String(ts || "").slice(11, 19);
+  return d.toLocaleTimeString([], { hour12: false });
+}
+
+function matches(ev) {
+  const f = view.filter;
+  if (f !== "all") {
+    if (f === "blocked" && ev.decision !== "blocked") return false;
+    else if (f === "alert" && ev.decision !== "alert") return false;
+    else if (f === "allowed" && ev.decision !== "allowed") return false;
+    else if (f !== "blocked" && f !== "alert" && f !== "allowed" && ev.type !== f) return false;
+  }
+  const q = (view.q || "").toLowerCase();
+  if (q) {
+    const hay = ((ev.target || "") + " " + (ev.reason || "") + " " +
+                 (ev.type || "") + " " + (ev.decision || "")).toLowerCase();
+    if (!hay.includes(q)) return false;
+  }
+  return true;
+}
+
+document.getElementById("q").addEventListener("input", (e) => {
+  view.q = e.target.value;
+  render();
+});
+document.getElementById("exportBtn").addEventListener("click", () => {
+  const blob = new Blob([JSON.stringify(view.data || {}, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "agentguard-state.json";
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+
+function renderKpis(d) {
+  const c = d.counts || {};
+  document.getElementById("k-blocked").textContent = c.blocked || 0;
+  document.getElementById("k-alert").textContent = c.alert || 0;
+  document.getElementById("k-allowed").textContent = c.allowed || 0;
+  let files = 0;
+  for (const ev of d.events || []) if (ev.type === "file") files += 1;
+  document.getElementById("k-files").textContent = files;
+  const rf = d.report && d.report.summary ? d.report.summary.findings : null;
+  document.getElementById("k-findings").textContent = rf === null ? "\u2013" : rf;
+  document.title = (c.blocked ? "(" + c.blocked + " blocked) " : "") + "AgentGuard - live view";
+}
+
+function renderFeed(d) {
+  const feed = document.getElementById("feed");
+  const events = (d.events || []).filter(matches).slice().reverse().slice(0, 250);
+  feed.innerHTML = "";
+  if (!events.length) {
+    feed.appendChild(el("div", "empty",
+      d.session ? "No events for this filter yet." : "Waiting for a session\u2026"));
+    return;
+  }
+  for (const ev of events) {
+    const row = el("div", "ev " + (ev.decision || "info"));
+    const top = el("div", "ev-top");
+    top.appendChild(el("span", "ev-time", timeOf(ev.ts)));
+    top.appendChild(el("span", "badge b-" + (ev.decision || "info"), (ev.decision || "info").toUpperCase()));
+    top.appendChild(el("span", "ev-type", ev.type || ""));
+    row.appendChild(top);
+    if (ev.target) row.appendChild(el("div", "ev-target", ev.target));
+    if (ev.reason) row.appendChild(el("div", "ev-reason", ev.reason));
+    feed.appendChild(row);
+  }
+  if (d.events && d.events.length >= 500) {
+    feed.appendChild(el("div", "more", "showing the latest 500 events"));
+  }
+}
+
+function renderSession(d) {
+  const info = document.getElementById("sessionInfo");
+  info.innerHTML = "";
+  const s = d.session;
+  if (!s) {
+    info.appendChild(el("div", "muted", "No session yet. Run:  ag run --project <dir> -- <agent>"));
+    return;
+  }
+  const rows = [
+    ["Status", s.status || "-"],
+    ["Project", s.project || "-"],
+    ["Command", Array.isArray(s.command) ? s.command.join(" ") : (s.command || "-")],
+    ["Started", String(s.started || "-").replace("T", " ")],
+    ["Ended", String(s.ended || "-").replace("T", " ")],
+    ["Exit code", s.exit_code === undefined || s.exit_code === null ? "-" : s.exit_code],
+    ["Agent pid", s.agent_pid || "-"],
+    ["Snapshot", s.snapshot && s.snapshot.files !== undefined ? s.snapshot.files + " files" : "-"],
+  ];
+  rows.splice(1, 0, ["Mode", s.mode || "run"]);
+  if (s.task) rows.splice(2, 0, ["Task", s.task]);
+  const agents = (d.events || []).filter(ev => ev.type === "agent")
+    .map(ev => ev.target).filter(Boolean);
+  if (agents.length) rows.push(["AI agents seen", agents.join(", ")]);
+  for (const [k, v] of rows) {
+    info.appendChild(el("dt", "", k));
+    info.appendChild(el("dd", "", v));
+  }
+}
+
+function renderPolicy(d) {
+  const p = d.policy || {};
+  const box = document.getElementById("hosts");
+  box.innerHTML = "";
+  const hosts = p.allow_hosts || [];
+  if (!hosts.length) box.appendChild(el("span", "muted", "No hosts allowlisted (network denied)"));
+  for (const h of hosts) box.appendChild(el("span", "chip", h));
+  document.getElementById("policySource").textContent = "source: " + (p.source || "-");
+}
+
+function renderReport(d) {
+  const box = document.getElementById("report");
+  box.innerHTML = "";
+  const r = d.report;
+  if (!r) {
+    box.appendChild(el("p", "muted", "The scan runs after the agent exits."));
+    return;
+  }
+  const s = r.summary || {};
+  const sum = el("div", "rep-sum");
+  sum.appendChild(el("b", "", s.findings || 0));
+  sum.appendChild(el("span", "muted", "findings in " + (s.files_scanned || 0) + " changed file(s) scanned"));
+  box.appendChild(sum);
+  box.appendChild(el("p", "muted", "mode: " + (r.mode === "diff" ? "changes since snapshot" : "whole project")));
+  const notes = r.review_notes || [];
+  if (notes.length) {
+    const nb = el("div", "review-notes");
+    nb.appendChild(el("div", "f-rule", "REVIEW NOTES"));
+    for (const n of notes) nb.appendChild(el("div", "f-msg", "- " + n));
+    box.appendChild(nb);
+  }
+  const findings = r.findings || [];
+  if (!findings.length) {
+    box.appendChild(el("p", "muted", "No issues found by the heuristic rules."));
+    return;
+  }
+  for (const f of findings.slice(0, 60)) {
+    const card = el("div", "finding");
+    const head = el("div", "f-head");
+    head.appendChild(el("span", "badge sev-" + f.severity, String(f.severity || "").toUpperCase()));
+    head.appendChild(el("span", "f-rule", f.rule || ""));
+    card.appendChild(head);
+    card.appendChild(el("div", "f-msg", f.message || ""));
+    card.appendChild(el("div", "f-loc", (f.file || "") + (f.line ? ":" + f.line : "")));
+    if (f.excerpt) card.appendChild(el("div", "f-ex", f.excerpt));
+    box.appendChild(card);
+  }
+  if (findings.length > 60) box.appendChild(el("p", "muted", "+ " + (findings.length - 60) + " more in report.md"));
+}
+
+function setConn(d) {
+  const conn = document.getElementById("conn");
+  conn.className = "pill";
+  if (!d) { conn.classList.add("err"); conn.innerHTML = "<i></i> OFFLINE"; return; }
+  if (d.active) { conn.classList.add("live"); conn.innerHTML = "<i></i> LIVE"; return; }
+  conn.classList.add("done"); conn.innerHTML = "<i></i> " + (d.session ? "FINISHED" : "IDLE");
+}
+
+function render() {
+  const d = view.data;
+  if (!d) return;
+  document.getElementById("sid").textContent = d.session ? "session " + d.session.id : "no session";
+  setConn(d);
+  renderKpis(d);
+  renderFeed(d);
+  renderSession(d);
+  renderPolicy(d);
+  renderReport(d);
+}
+
+const TOKEN = new URLSearchParams(location.search).get("t") || "";
+
+async function refresh() {
+  try {
+    const res = await fetch("/api/state?t=" + encodeURIComponent(TOKEN), { cache: "no-store" });
+    if (!res.ok) throw new Error("bad status " + res.status);
+    view.data = await res.json();
+    render();
+  } catch (err) {
+    setConn(null);
+  }
+}
+
+buildFilters();
+refresh();
+setInterval(refresh, 1000);
+</script>
+</body>
+</html>

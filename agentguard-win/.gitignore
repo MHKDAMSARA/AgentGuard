@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.tmp/
+.tmp-tests/
+.demo-state/
+demo/work/

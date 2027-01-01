@@ -1,0 +1,649 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentGuard</title>
+<style>
+  :root{
+    color-scheme:light dark;
+    --bg:#f1f6fe; --surface:#fff; --ink:#10203a; --muted:#53627a; --line:#d7e3f6; --hover:#eaf2ff;
+    --accent:#0b57d0; --on-accent:#fff; --soft:#e2edff; --blocked:#b3261e; --alert:#855600; --code:#f1f6fe;
+    --band:#0b57d0; --band-2:#2f83ff; --band-ink:#fff; --band-soft:#d5e5ff;
+    --text:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+    --display:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;
+    --mono:"Cascadia Code",Consolas,ui-monospace,monospace;
+  }
+  @media (prefers-color-scheme:dark){ :root{
+    --bg:#0b1424; --surface:#121f36; --ink:#e6eefc; --muted:#9db0cf; --line:#22365a; --hover:#1a2b49;
+    --accent:#8ab8ff; --on-accent:#06204d; --soft:#1b3157; --blocked:#ff9489; --alert:#e9ba5a; --code:#0d182b;
+    --band:#0a46a8; --band-2:#1c66d8;
+  } }
+  body.paused{--band:#7a5200; --band-2:#956600; --band-soft:#f7e3b8;}
+  body.stopped{--band:#a3231b; --band-2:#bd372d; --band-soft:#ffd9d4;}
+  body.idle{--band:#445774; --band-2:#5a6f8f;}
+  *{box-sizing:border-box}
+  [hidden]{display:none !important}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 var(--text);display:flex;}
+  h1,h2,p{margin:0}
+  button,input{font:inherit;color:inherit}
+  button{cursor:pointer}
+  :focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+
+  .rail{width:216px;flex:none;display:flex;flex-direction:column;padding:22px 14px 16px;background:var(--surface);border-right:1px solid var(--line);}
+  .brand{display:flex;align-items:center;gap:10px;padding:0 10px 24px;font:600 18px/1 var(--display);}
+  .brand svg{width:28px;height:28px;}
+  nav{display:flex;flex-direction:column;gap:4px;}
+  nav button{display:flex;align-items:center;gap:12px;border:0;background:none;text-align:left;padding:10px 12px;border-radius:8px;color:var(--muted);}
+  nav button:hover{background:var(--hover);color:var(--ink);}
+  nav button[aria-current]{background:var(--accent);color:var(--on-accent);font-weight:600;}
+  .icon{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.700;stroke-linecap:round;stroke-linejoin:round;}
+  .rail footer{margin-top:auto;padding:0 12px;color:var(--muted);font-size:12px;}
+  .rail footer span{display:block;}
+
+  main{flex:1;min-width:0;overflow:auto;overflow-anchor:none;padding:24px 28px;}
+  main > div{display:flex;flex-direction:column;min-height:100%;max-width:1760px;margin:0 auto;}
+  main section[id$=Page]{flex:1;display:flex;flex-direction:column;}
+  .page-title{font:600 26px/1.2 var(--display);}
+  .page-note{margin:4px 0 20px;color:var(--muted);}
+  .part{margin:24px 0 10px;font:600 16px/1.3 var(--display);}
+  .update{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;padding:8px 8px 8px 16px;
+          border:1px solid var(--accent);border-radius:8px;}
+
+  .band{display:flex;align-items:center;flex-wrap:wrap;gap:20px 26px;padding:28px 30px;border-radius:14px;color:var(--band-ink);
+        background:linear-gradient(100deg,var(--band),var(--band-2));}
+  .band svg{width:92px;height:92px;flex:none;}
+  .band .off-mark{display:none}
+  body.paused .band .on-mark,body.stopped .band .on-mark,body.idle .band .on-mark{display:none}
+  body.paused .band .off-mark,body.stopped .band .off-mark,body.idle .band .off-mark{display:inline}
+  .band h1{font:600 30px/1.2 var(--display);letter-spacing:-.01em;}
+  .band p{margin-top:4px;color:var(--band-soft);}
+  .band .say{flex:1;min-width:250px;}
+  .band #toggleBtn{margin-top:14px;padding:7px 22px;border-radius:7px;border:0;background:#fff;color:var(--band);font-weight:600;}
+  .band #toggleBtn:hover{background:var(--band-soft);}
+  .band button:focus-visible{outline-color:var(--band-ink);}
+
+  .counts{display:flex;flex:none;}
+  .counts button{padding:6px 22px;border:0;border-left:1px solid rgba(255,255,255,.35);background:none;color:var(--band-soft);text-align:left;}
+  .counts button:hover{color:var(--band-ink);text-decoration:underline;text-underline-offset:3px;}
+  .counts b{display:block;font:600 30px/1.2 var(--display);font-variant-numeric:tabular-nums;color:var(--band-ink);}
+
+  .areas,.agents{display:grid;gap:14px;}
+  .areas{grid-template-columns:repeat(4,minmax(0,1fr));}
+  .agents{grid-template-columns:repeat(auto-fit,minmax(214px,1fr));}
+  .card{display:flex;align-items:center;gap:13px;min-width:0;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface);text-align:left;}
+  button.card:hover{border-color:var(--accent);}
+  .card i{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:10px;background:var(--soft);color:var(--accent);font:600 17px/1 var(--display);}
+  .card span{min-width:0;}
+  .card strong{display:block;font-weight:600;}
+  .card small{display:block;color:var(--muted);font-size:13px;}
+  .card.off i,body:not(.on) .area i{background:var(--hover);color:var(--muted);}
+  .card .running{color:var(--accent);font-weight:600;}
+
+  .halves{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;}
+  .halves.fill{flex:1;margin-top:24px;}
+  .halves > *{min-width:0;}
+  .column{display:flex;flex-direction:column;gap:18px;}
+  .fill .column > .panel:first-child{flex:1;}
+  .panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden;}
+  .panel > header{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px;padding:8px 18px;border-bottom:1px solid var(--line);}
+  .panel h2{font:600 15px/1.3 var(--display);}
+  .panel .body{padding:14px 18px;}
+  .note{color:var(--muted);font-size:13px;}
+  .empty{padding:26px 18px;color:var(--muted);}
+  .calm{display:grid;justify-items:center;gap:4px;padding:44px 24px;text-align:center;color:var(--muted);}
+  .calm svg{width:52px;height:52px;margin-bottom:8px;color:var(--soft);}
+  .calm strong{color:var(--ink);font-weight:600;font-size:1.07em;}
+
+  .btn{padding:5px 14px;border-radius:6px;border:1px solid var(--line);background:var(--surface);white-space:nowrap;}
+  .btn:hover{background:var(--hover);}
+  .btn:disabled{opacity:.55;cursor:default;}
+  .btn.main{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600;}
+  .btn.text{border:0;background:none;color:var(--accent);padding:4px 8px;}
+  .btn.text:hover{text-decoration:underline;}
+
+  .ev{display:grid;grid-template-columns:var(--cols);gap:0 16px;align-items:start;padding:11px 18px;border-top:1px solid var(--line);}
+  .ev:first-child{border-top:0;}
+  #events{--cols:92px 150px 92px minmax(0,1fr) 84px;}
+  #attention{--cols:52px 76px minmax(0,1fr) auto;}
+  #latest{--cols:52px minmax(0,1fr);}
+  .short .by,#latest .result{display:none;}
+  .heads{background:var(--code);color:var(--muted);font-size:13px;font-weight:600;padding-top:9px;padding-bottom:9px;}
+  .ev time,.ev .by{color:var(--muted);font-variant-numeric:tabular-nums;}
+  .ev .by{color:var(--ink);}
+  .ev details{min-width:0;}
+  .ev summary{list-style:none;cursor:pointer;border-radius:4px;}
+  .ev summary::-webkit-details-marker{display:none}
+  .ev summary strong{font-weight:600;}
+  .result{font-weight:600;color:var(--muted);}
+  .result.blocked{color:var(--blocked);} .result.asked,.result.alert{color:var(--alert);} .result.allowed{color:var(--accent);}
+  .ev code{display:block;margin-top:2px;font:12.5px/1.5 var(--mono);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ev details[open] code{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink);background:var(--code);border-radius:6px;padding:8px 10px;margin-top:8px;}
+  .ev .why{margin-top:8px;color:var(--muted);font-size:13px;overflow-wrap:anywhere;}
+  .ev .last{justify-self:end;}
+  .ev .done{color:var(--accent);font-size:13px;padding-top:4px;}
+
+  .line{display:flex;align-items:center;gap:10px;padding:9px 18px;border-top:1px solid var(--line);}
+  .line:first-child{border-top:0;}
+  .line > span{flex:1;min-width:0;overflow-wrap:anywhere;}
+  .line small{display:block;color:var(--muted);font-size:12.5px;}
+
+  .tools{display:flex;flex-wrap:wrap;gap:8px 6px;align-items:center;margin-bottom:14px;}
+  .chip{padding:5px 13px;border-radius:99px;border:1px solid var(--line);background:none;color:var(--muted);}
+  .chip:hover{color:var(--ink);}
+  .chip[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--on-accent);}
+  input[type=text],input[type=search]{padding:6px 11px;border:1px solid var(--line);border-radius:6px;background:var(--surface);min-width:0;}
+  .tools input{margin-left:auto;width:230px;}
+
+  .switch{display:flex;align-items:center;gap:14px;padding:11px 18px;border-top:1px solid var(--line);cursor:pointer;}
+  .switch:first-child{border-top:0;}
+  .switch span{flex:1;}
+  .switch small{display:block;color:var(--muted);font-size:12.5px;}
+  .switch input{appearance:none;flex:none;width:38px;height:22px;margin:0;border-radius:11px;background:var(--muted);position:relative;cursor:pointer;}
+  .switch input::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--surface);transition:left .12s;}
+  .switch input:checked{background:var(--accent);}
+  .switch input:checked::after{left:19px;}
+  #siteForm{display:flex;gap:8px;margin-bottom:8px;} #siteForm input{flex:1;}
+  .error{color:var(--blocked);} .error:empty{display:none;}
+
+  .numbers{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-bottom:1px solid var(--line);}
+  .numbers div{padding:16px 18px;border-left:1px solid var(--line);color:var(--muted);}
+  .numbers div:first-child{border-left:0;}
+  .numbers b{display:block;font:600 26px/1.2 var(--display);font-variant-numeric:tabular-nums;color:var(--ink);}
+  .sub{padding:14px 18px 6px;font:600 14px/1.3 var(--display);}
+  .found{padding:10px 18px;border-top:1px solid var(--line);overflow-wrap:anywhere;}
+  .sub + .found{border-top:0;}
+  .found strong{font-weight:600;} .found em{float:right;text-transform:capitalize;margin-left:14px;font-style:normal;color:var(--muted);}
+  .found code{display:block;font:12.5px/1.5 var(--mono);color:var(--muted);}
+  .found.high em{color:var(--blocked);font-weight:600;}
+
+  dialog{width:min(540px,calc(100vw - 48px));padding:22px 24px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);}
+  dialog::backdrop{background:rgba(6,18,42,.55);}
+  dialog h2{font:600 19px/1.3 var(--display);margin-bottom:10px;}
+  dialog pre{margin:0 0 10px;max-height:190px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--code);border-radius:6px;padding:10px 12px;font:12.5px/1.5 var(--mono);}
+  dialog form{display:flex;justify-content:flex-end;gap:8px;margin-top:18px;}
+
+  @media (min-width:1500px){ body{font-size:15px} main{padding:28px 36px} .rail{width:236px} .band{padding:32px 38px} .band svg{width:104px;height:104px} }
+  @media (max-width:1120px){ .areas{grid-template-columns:repeat(2,minmax(0,1fr))} .halves{grid-template-columns:minmax(0,1fr)} main{padding-left:20px;padding-right:20px}
+    #events{--cols:54px 112px 72px minmax(0,1fr) 76px;} }
+  @media (prefers-reduced-motion:reduce){ *{transition:none !important} }
+  @media (forced-colors:active){ .switch input:checked{forced-color-adjust:none} .band{border:1px solid} }
+</style>
+</head>
+<body class="idle">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="shield" viewBox="0 0 64 64"><path d="M32 2 57 11v20c0 16-10.500 26-25 31C17.500 57 7 47 7 31V11z" fill="currentColor"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></symbol>
+  <symbol id="i-reports" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/></symbol>
+  <symbol id="i-command" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM7 9l3 3-3 3M13 15h4"/></symbol>
+  <symbol id="i-secret" viewBox="0 0 24 24"><path d="M5 11h14v9H5zM8 11V8a4 4 0 0 1 8 0v3M12 15v2"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3z"/></symbol>
+  <symbol id="i-web" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3.500 6 3.500 9s-.5 6-3.500 9c-3-3-3.500-6-3.500-9S9 6 12 3z"/></symbol>
+</svg>
+
+<div class="rail">
+  <div class="brand"><svg viewBox="0 0 64 64" aria-hidden="true" style="color:var(--accent)"><use href="#shield"/><path d="m20 32 9 9 16-18" fill="none" stroke="var(--surface)" stroke-width="6.500" stroke-linecap="round" stroke-linejoin="round"/></svg>AgentGuard</div>
+  <nav aria-label="Pages">
+    <button type="button" data-page="home" id="tabHome" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#i-home"/></svg>Overview</button>
+    <button type="button" data-page="activity" id="tabActivity"><svg class="icon" aria-hidden="true"><use href="#i-activity"/></svg>Activity</button>
+    <button type="button" data-page="reports" id="tabReports"><svg class="icon" aria-hidden="true"><use href="#i-reports"/></svg>Reports</button>
+    <button type="button" data-page="settings" id="tabSettings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>Settings</button>
+  </nav>
+  <footer><span>Everything stays on this PC</span><span id="version"></span></footer>
+</div>
+
+<main>
+  <div>
+    <div class="update" id="update" hidden><span id="updateText"></span><button class="btn main" id="updateBtn" type="button">Get it</button></div>
+    <p class="error" id="problem" role="alert"></p>
+
+    <section id="homePage">
+      <div class="band">
+        <svg viewBox="0 0 64 64" aria-hidden="true"><use href="#shield"/>
+          <path class="on-mark" d="m20 32 9 9 16-18" fill="none" stroke="var(--band)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+          <path class="off-mark" d="M32 18v17m0 10v.1" fill="none" stroke="var(--band)" stroke-width="6.500" stroke-linecap="round"/></svg>
+        <div class="say"><div role="status"><h1 id="headline">Starting</h1><p id="subline"></p></div>
+          <button id="toggleBtn" type="button" hidden>Pause</button></div>
+        <div class="counts">
+          <button type="button" data-filter="stopped"><b id="s-blocked">0</b> blocked</button>
+          <button type="button" data-filter="alert"><b id="s-alerts">0</b> noted</button>
+          <button type="button" data-filter="allowed"><b id="s-allowed">0</b> allowed</button>
+        </div>
+      </div>
+      <h2 class="part">What is protected</h2>
+      <div class="areas" id="areas"></div>
+      <h2 class="part">AI agents on this PC</h2>
+      <div class="agents" id="agentList"></div>
+      <div class="halves fill">
+        <div class="column">
+          <section class="panel"><header><h2>Blocked, or you were asked</h2><button class="btn text" id="seeBlocked" type="button">See all</button></header><div id="attention" class="short"></div></section>
+          <section class="panel" id="allowedCard" hidden><header><h2>Allowed by you</h2></header><div id="allowed"></div></section>
+        </div>
+        <section class="panel"><header><h2>Latest activity</h2><button class="btn text" id="seeAll" type="button">See all</button></header><div id="latest" class="short"></div></section>
+      </div>
+    </section>
+
+    <section id="activityPage" hidden>
+      <h1 class="page-title">Activity</h1>
+      <p class="page-note">Everything the AI agents did since AgentGuard started. Click a row to see all of it.</p>
+      <div class="tools" id="filters">
+        <button class="chip" type="button" data-filter="main" aria-pressed="true">What agents did</button>
+        <button class="chip" type="button" data-filter="stopped" aria-pressed="false">Blocked or asked</button>
+        <button class="chip" type="button" data-filter="alert" aria-pressed="false">Noted</button>
+        <button class="chip" type="button" data-filter="allowed" aria-pressed="false">Allowed</button>
+        <button class="chip" type="button" data-filter="all" aria-pressed="false">Every detail</button>
+        <input type="search" id="search" placeholder="Search" aria-label="Search activity">
+      </div>
+      <div class="panel"><div id="events"></div></div>
+    </section>
+
+    <section id="reportsPage" hidden>
+      <h1 class="page-title">Reports</h1>
+      <p class="page-note">What happened on this PC, and a check of the files an agent made for you.</p>
+      <div class="halves" style="flex:1">
+        <section class="panel">
+          <header><h2>This session</h2><button class="btn" id="trustBtn" type="button">Refresh</button></header>
+          <div id="trust"></div>
+        </section>
+        <section class="panel">
+          <header><h2>Check a project folder</h2><button class="btn main" id="scanBtn" type="button">Choose folder</button></header>
+          <p class="body note" id="scanNote" role="status">Looks for passwords, unsafe code and suspicious files. Nothing leaves this PC.</p>
+          <div id="scan"></div>
+        </section>
+      </div>
+    </section>
+
+    <section id="settingsPage" hidden>
+      <h1 class="page-title">Settings</h1>
+      <p class="page-note">Changes are saved at once.</p>
+      <p class="error" id="settingsError" role="alert"></p>
+      <div class="halves"><div class="column">
+        <section class="panel">
+          <header><h2>Agents that ask AgentGuard first</h2></header>
+          <div id="agents"></div>
+          <p class="body note">Other agents are watched while they run. A dangerous command of theirs is ended just after it starts.</p>
+        </section>
+        <section class="panel"><header><h2>Options</h2><button class="btn" id="testAlert" type="button">Show a test alert</button></header><div id="options"></div></section>
+        </div><div class="column">
+        <section class="panel">
+          <header><h2>Folders agents may not touch</h2><button id="addFolder" class="btn" type="button">Add folder</button></header>
+          <div id="folders"></div>
+        </section>
+        <section class="panel">
+          <header><h2>Allowed websites</h2></header>
+          <div class="body">
+            <form id="siteForm"><input id="site" type="text" placeholder="docs.example.com" aria-label="Website to allow"><button class="btn" type="submit">Allow website</button></form>
+            <p class="note">What you allowed is listed on the Overview page, where you can remove it.</p>
+          </div>
+        </section>
+      </div></div>
+    </section>
+  </div>
+</main>
+
+<dialog id="ask" aria-labelledby="askTitle">
+  <h2 id="askTitle"></h2><pre id="askWhat"></pre><p class="note" id="askWhy"></p>
+  <form method="dialog"><button class="btn" value="no" autofocus>Cancel</button><button class="btn main" value="yes" id="askYes">Allow</button></form>
+</dialog>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const PAGES = ["home", "activity", "reports", "settings"];
+const state = { filter: "main", agents: [], allowed: [], events: [], drawn: {} };
+
+const RULES = {};
+const AREAS = [
+  { icon: "command", title: "Dangerous commands", rules: null },
+  { icon: "secret", title: "Passwords and keys", rules: ["sensitive_path"] },
+  { icon: "folder", title: "Folders and Windows", rules: ["protected_folder", "system_path_write", "write_outside_project", "policy_custom_path"] },
+  { icon: "web", title: "Websites", rules: ["network_egress"] },
+];
+const PROGRAMS = {
+  "claude.exe": "Claude Code", "claude-code.exe": "Claude Code", "code.exe": "VS Code", "copilot-runtime.exe": "GitHub Copilot",
+  "copilot.exe": "GitHub Copilot", "agy.exe": "Google Antigravity", "codex.exe": "Codex", "gemini.exe": "Gemini CLI",
+  "cursor.exe": "Cursor", "cursor-agent.exe": "Cursor", "qwen.exe": "Qwen Code", "droid.exe": "Factory Droid",
+  "windsurf.exe": "Devin / Windsurf", "kiro.exe": "Kiro", "opencode.exe": "opencode", "opencode-cli.exe": "opencode",
+  "aider.exe": "Aider", "goose.exe": "Goose", "amp.exe": "Amp", "crush.exe": "Crush", "cline.exe": "Cline",
+};
+const program = name => PROGRAMS[String(name || "").toLowerCase()] || String(name || "").replace(/\.exe$/i, "");
+
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined && text !== null) n.textContent = String(text);
+  return n;
+}
+function button(text, cls, onClick) {
+  const b = el("button", "btn " + (cls || ""), text);
+  b.type = "button";
+  b.addEventListener("click", onClick);
+  return b;
+}
+function draw(id, key, build) {
+  key = JSON.stringify(key);
+  if (state.drawn[id] === key) return;
+  state.drawn[id] = key;
+  $(id).replaceChildren(...build());
+}
+
+async function api(name, ...args) {
+  if (!window.pywebview || !window.pywebview.api) throw new Error("no bridge");
+  return await window.pywebview.api[name](...args);
+}
+async function change(name, id) {
+  let error = "";
+  try { const res = await api(name, id); if (!res.ok) error = res.error || "Could not save this."; }
+  catch (e) { error = "Could not save this."; }
+  await refresh();
+  $("problem").textContent = error;
+}
+
+const asked = ev => String(ev.reason || "").startsWith("ASKED USER");
+const rulesOf = ev => (ev.detail && ev.detail.rules || []).concat(
+  [...String(ev.reason || "").matchAll(/(?:^|[;-] |: )([a-z_]+): /g)].map(m => m[1])).filter(r => RULES[r]);
+function titleOf(ev) {
+  const d = ev.detail || {}, reason = String(ev.reason || "");
+  const rules = [...new Set(rulesOf(ev))];
+  const hosts = d.allow && d.allow.hosts;
+  if (hosts && hosts.length) return "Contacts " + hosts.join(", ");
+  if (rules.length) return RULES[rules[0]] + (rules.length > 1 ? ", and more" : "");
+  if (ev.type === "command") return { read: "Reads a file", write: "Writes a file", edit: "Changes a file", webfetch: "Opens a web page" }[d.tool] || "Runs a command";
+  if (ev.type === "agent") return program(d.name) + " started";
+  if (ev.type === "agent_exit") return program(String(ev.target).split(" (")[0]) + " closed";
+  if (ev.type === "process") return "Started " + (d.name || "a program");
+  if (ev.type === "network") return (d.name ? d.name + " connected" : "Connection");
+  return reason || ev.type;
+}
+function whenOf(ts) {
+  const s = String(ts || ""), d = new Date(s);
+  if (isNaN(d)) return { text: s.slice(11, 16), long: false };
+  const today = d.toDateString() === new Date().toDateString();
+  return { text: (today ? "" : d.toLocaleDateString("en-GB", { day: "numeric", month: "short" }) + " ") + s.slice(11, 16), long: !today };
+}
+function isAllowed(option) {
+  const ids = state.allowed.map(a => a.id);
+  return ids.includes(option.id) || (option.hosts || []).length > 0 && option.hosts.every(h => ids.includes(h));
+}
+function confirmAllow(ev, option) {
+  const box = $("ask"), hosts = option.hosts;
+  $("askTitle").textContent = hosts ? "Allow this website for all agents?" : "Always allow exactly this?";
+  $("askWhat").textContent = hosts ? hosts.join("\n") : ev.target || "";
+  $("askWhy").textContent = hosts ? "Agents can then contact it without asking. You can remove it again under “Allowed by you” on the Overview page."
+    : titleOf(ev) + ". Only this exact action is allowed, nothing similar. You can remove it again under “Allowed by you” on the Overview page.";
+  box.returnValue = "";
+  box.onclose = () => { if (box.returnValue === "yes") change("allow", option.id); };
+  box.showModal();
+}
+const CONFIRMED = { blocked: "Blocked", alert: "Noted", allowed: "Allowed", info: "" };
+function byWhom(ev) {
+  const d = ev.detail || {};
+  if (ev.type === "agent") return program(d.name);
+  if (ev.type === "agent_exit") return program(String(ev.target).split(" (")[0]);
+  const agent = state.agents.find(a => a.id === d.agent);
+  return agent ? agent.title : ev.type === "system" || ev.type === "session" ? "AgentGuard" : "";
+}
+const keyOf = e => e.hash || e.ts + e.type + e.target;
+function together(list) {
+  const out = [];
+  for (const e of list) {
+    const last = out[out.length - 1];
+    if (last && /^agent/.test(e.type) && e.type === last.type && titleOf(e) === titleOf(last) && whenOf(e.ts).text === whenOf(last.ts).text) {
+      last.count = (last.count || 1) + 1;
+      last.target += ", " + e.target;
+    } else out.push(Object.assign({}, e));
+  }
+  return out;
+}
+function eventRow(ev, open) {
+  const row = el("div", "ev"), d = el("details"), s = el("summary");
+  const t = el("time", "", whenOf(ev.ts).text);
+  t.title = ev.ts || "";
+  const kind = asked(ev) ? "asked" : ev.decision || "info";
+  const result = el("span", "result " + kind , kind === "asked" ? "Asked you" : CONFIRMED[kind]);
+  const by = byWhom(ev);
+  s.append(el("strong", "", titleOf(ev) + (ev.count ? " (" + ev.count + " processes)" : "")));
+  if (ev.target) s.append(el("code", "", ev.target));
+  d.append(s, el("p", "why", (by ? by + ". " : "") + (ev.reason || "")));
+  d.open = open;
+  d.dataset.key = keyOf(ev);
+  row.append(t, el("span", "by", by), result, d);
+  const option = ev.detail && ev.detail.allow;
+  if (option) row.append(isAllowed(option) ? el("span", "last done", "Allowed") : button("Allow", "act last", () => confirmAllow(ev, option)));
+  return row;
+}
+function drawEvents(id, list, empty, head) {
+  draw(id, [list.map(e => [keyOf(e), e.count]), state.allowed.map(a => a.id), state.agents.length, String(empty), new Date().toDateString()], () => {
+    const open = new Set([...$(id).querySelectorAll("details[open]")].map(d => d.dataset.key));
+    if (!list.length) return empty();
+    const rows = list.map(e => eventRow(e, open.has(keyOf(e))));
+    if (!head) return rows;
+    const h = el("div", "ev heads");
+    h.append(...["Time", "Agent", "Result", "What happened"].map(x => el("span", "", x)));
+    return [h, ...rows];
+  });
+}
+function calm(title, text) {
+  const box = el("div", "calm");
+  box.innerHTML = '<svg viewBox="0 0 64 64" aria-hidden="true"><use href="#shield"/><path d="m20 32 9 9 16-18" fill="none" stroke="var(--accent)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  box.append(el("strong", "", title), el("span", "", text));
+  return [box];
+}
+const FILTERS = {
+  main: e => e.type === "command" || e.type === "agent" || e.type === "agent_exit" || e.decision === "blocked",
+  stopped: e => e.decision === "blocked" || asked(e),
+  blocked: e => e.decision === "blocked", alert: e => e.decision === "alert", allowed: e => e.decision === "allowed", all: () => true,
+};
+function drawActivity() {
+  const q = $("search").value.trim().toLowerCase();
+  const list = together(state.events.filter(FILTERS[state.filter]).filter(e => !q ||
+    [e.target, e.reason, titleOf(e), byWhom(e)].join(" ").toLowerCase().includes(q)).slice(0, 200));
+  drawEvents("events", list, q ? () => calm("Nothing found", "No activity matches what you typed.") : () => calm("Nothing here yet", "It appears here as soon as an agent does something."), true);
+  for (const c of document.querySelectorAll("#filters .chip")) c.setAttribute("aria-pressed", String(c.dataset.filter === state.filter));
+}
+
+function drawAgents(running) {
+  const names = [...new Set(running.map(a => program(a.name)))];
+  const known = state.agents.map(a => ({ title: a.title, hook: a.on, on: names.includes(a.title) }));
+  const rest = names.filter(n => !known.some(k => k.title === n)).map(n => ({ title: n, hook: false, on: true }));
+  const list = known.concat(rest).sort((a, b) => b.on - a.on);
+  draw("agentList", list, () => list.length ? list.map(a => {
+    const card = el("div", "card" + (a.on ? "" : " off")), text = el("span"), now = el("small");
+    now.append(a.on ? el("span", "running", "Running") : "Not running");
+    text.append(el("strong", "", a.title), now, el("small", "", a.hook ? "Checked before it acts" : "Watched while it runs"));
+    card.append(el("i", "", a.title[0].toUpperCase()), text);
+    return card;
+  }) : [el("p", "note", "No AI agent found yet. New ones are added by themselves.")]);
+  return names;
+}
+function drawAreas(on, counts) {
+  const named = AREAS.flatMap(a => a.rules || []);
+  const list = AREAS.map(a => Object.entries(counts).reduce((n, [rule, c]) => n + ((a.rules ? a.rules.includes(rule) : !named.includes(rule)) ? c : 0), 0));
+  draw("areas", [on, list], () => AREAS.map((a, i) => {
+    const b = el("button", "card area"), icon = el("i"), text = el("span");
+    b.type = "button";
+    icon.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-' + a.icon + '"/></svg>';
+    text.append(el("strong", "", a.title), el("small", "", (on ? "Guarded" : "Not guarded now") + (list[i] ? ", " + list[i] + " blocked" : "")));
+    b.append(icon, text);
+    b.addEventListener("click", () => { state.filter = "stopped"; show("activity"); });
+    return b;
+  }));
+}
+function drawAllowed() {
+  $("allowedCard").hidden = !state.allowed.length;
+  draw("allowed", state.allowed, () => state.allowed.map(a => {
+    const row = el("div", "line");
+    row.append(el("span", "", a.text.slice(0, 160)), button("Remove", "", () => change("remove_allowed", a.id)));
+    return row;
+  }));
+}
+function mode(name, headline, subline, action) {
+  document.body.className = name;
+  if ($("headline").textContent !== headline) $("headline").textContent = headline;
+  if ($("subline").textContent !== subline) $("subline").textContent = subline;
+  $("toggleBtn").hidden = !action;
+  $("toggleBtn").textContent = action;
+}
+function join(names) {
+  return names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
+}
+function render(r) {
+  const st = r.state || {}, c = st.counts || {};
+  $("update").hidden = !r.update;
+  $("updateText").textContent = "AgentGuard " + (r.update || "") + " is available.";
+  $("version").textContent = "Version " + (r.version || "");
+  state.allowed = r.allowed || [];
+  state.paused = !!r.paused;
+  state.stopped = !r.guard && !st.active;
+  const running = drawAgents(st.active ? st.agents || [] : []);
+  drawAllowed();
+  $("s-blocked").textContent = c.blocked || 0;
+  $("s-alerts").textContent = c.alert || 0;
+  $("s-allowed").textContent = c.allowed || 0;
+  drawAreas(!state.stopped && !state.paused && !!st.active, st.blocked_rules || {});
+
+  if (state.stopped) mode("stopped", "AgentGuard is not running", "AI agents are not being checked.", "Start");
+  else if (state.paused) mode("paused", "Protection is paused", "AI agents are not being checked until you resume.", "Resume");
+  else if (st.active) mode("on", "Protection is on", running.length ? "Watching " + join(running) + " since " + whenOf(st.session.started).text
+    : "Waiting for an AI agent to start", "Pause");
+  else mode("idle", "Nothing to show yet", "Start an AI agent and it appears here by itself.", "");
+
+  const seen = new Set();
+  state.events = (st.important || []).concat(st.actions || [], st.events || []).filter(e => {
+    const key = e.hash || e.ts + e.type + e.target;
+    return !seen.has(key) && seen.add(key);
+  }).map((e, i) => [e, i]).sort((a, b) => String(b[0].ts).localeCompare(String(a[0].ts)) || b[1] - a[1]).map(x => x[0]);
+  drawEvents("attention", state.events.filter(e => e.decision === "blocked" || asked(e)).slice(0, 6),
+    () => calm("Nothing was blocked", "When an agent tries something dangerous it is stopped and shown here."));
+  drawEvents("latest", together(state.events.filter(FILTERS.main).filter(e => e.decision !== "blocked" && !asked(e))).slice(0, 6),
+    () => calm("Nothing yet", "Start an AI agent as you always do."));
+  if (!$("activityPage").hidden) drawActivity();
+}
+
+function toggle(text, hint, on, onChange) {
+  const l = el("label", "switch"), s = el("span", "", text), i = el("input");
+  if (hint) s.append(el("small", "", hint));
+  i.type = "checkbox"; i.checked = on;
+  i.setAttribute("role", "switch");
+  i.addEventListener("change", () => save(onChange(i.checked)));
+  l.append(s, i);
+  return l;
+}
+async function save(promise) {
+  const mine = state.saves = (state.saves || 0) + 1;
+  let error = "";
+  state.error = "";
+  try { const res = await promise; if (res && res.ok === false) error = res.error; }
+  catch (e) { error = "Could not save this setting."; }
+  if (mine === state.saves) state.error = error;
+  await loadSettings();
+  if (state.error) $("settingsError").scrollIntoView({ block: "center" });
+}
+async function loadSettings() {
+  const s = await api("get_settings");
+  state.agents = s.agents;
+  $("settingsError").textContent = state.error || s.error;
+  const focus = document.activeElement && document.activeElement.closest("#agents,#options");
+  const at = focus ? [focus.id, [...focus.querySelectorAll("input")].indexOf(document.activeElement)] : null;
+  draw("agents", s.agents, () => s.agents.map(a => toggle(a.title, a.on ? a.note : "", a.on, on => api("set_agent", a.id, on))));
+  draw("options", [s.outside, s.notify, s.update_check], () => [
+    toggle("Let agents write outside the project folder without asking", "", s.outside, on => api("set_option", "outside", on)),
+    toggle("Show an alert on the screen when something is blocked", "", s.notify, on => api("set_option", "notify", on)),
+    toggle("Check once a day for a new version", "Asks github.com", s.update_check, on => api("set_option", "update_check", on))]);
+  draw("folders", s.folders, () => s.folders.length ? s.folders.map(f => {
+    const row = el("div", "line");
+    row.append(el("span", "", f), button("Remove", "", () => save(api("remove_folder", f))));
+    return row;
+  }) : [el("p", "empty", "No folder added yet.")]);
+  if (at && at[1] >= 0) { const i = $(at[0]).querySelectorAll("input")[at[1]]; if (i) i.focus(); }
+}
+
+function found(title, what, side, high) {
+  const row = el("div", "found" + (high ? " high" : ""));
+  row.append(el("em", "", side), el("strong", "", title));
+  if (what) row.append(el("code", "", what));
+  return row;
+}
+function grouped(list) {
+  const groups = new Map();
+  for (const e of list) {
+    const title = titleOf(e), g = groups.get(title) || { title, n: 0 };
+    g.n += 1; g.last = e.target;
+    groups.set(title, g);
+  }
+  return [...groups.values()].sort((a, b) => b.n - a.n).map(g => found(g.title, String(g.last || "").slice(0, 160), g.n + "\u00d7"));
+}
+async function loadReport() {
+  const t = await api("report"), c = t && t.counts;
+  if (!c) { $("trust").replaceChildren(...calm("Nothing to report yet", "The report fills itself while agents work.")); return; }
+  const numbers = el("div", "numbers");
+  for (const [n, text] of [[c.blocked, "blocked"], [c.alerts, "noted"], [c.processes, "programs started"], [c.network, "connections"]]) {
+    const box = el("div"); box.append(el("b", "", n || 0), text); numbers.append(box);
+  }
+  const out = [numbers];
+  if (t.blocked.length) out.push(el("h3", "sub", "Blocked"), ...grouped(t.blocked));
+  if (t.alerts.length) out.push(el("h3", "sub", "Worth a look"), ...grouped(t.alerts));
+  if (out.length === 1) out.push(...calm("Nothing to check", "No agent did anything unusual since " + whenOf(t.started).text + "."));
+  $("trust").replaceChildren(...out);
+}
+async function scan() {
+  $("scanBtn").disabled = true;
+  try {
+    const r = await api("scan_folder");
+    if (r.ok) {
+      $("scanNote").textContent = r.project + ": " + (r.total ? r.total + (r.total === 1 ? " thing" : " things") + " to check" : "nothing found") + " in " + r.files + " files.";
+      $("scan").replaceChildren(...r.findings.map(f => found(f.message, f.file + (f.line ? ", line " + f.line : ""), f.severity, /critical|high/.test(f.severity))));
+    } else if (r.error) $("scanNote").textContent = "The check could not run: " + r.error;
+  } catch (e) { $("scanNote").textContent = "The check could not run."; }
+  $("scanBtn").disabled = false;
+}
+
+function show(page) {
+  for (const p of PAGES) {
+    $(p + "Page").hidden = p !== page;
+    const tab = document.querySelector("nav [data-page=" + p + "]");
+    if (p === page) tab.setAttribute("aria-current", "page"); else tab.removeAttribute("aria-current");
+  }
+  document.querySelector("main").scrollTop = 0;
+  if (page === "activity") drawActivity();
+  if (page === "settings") loadSettings();
+  if (page === "reports") loadReport().catch(() => {});
+}
+let busy = false;
+async function refresh() {
+  if (busy) return;
+  busy = true;
+  try { render(await api("get_state")); } catch (e) {}
+  busy = false;
+}
+function wire() {
+  for (const b of document.querySelectorAll("nav button")) b.addEventListener("click", () => show(b.dataset.page));
+  for (const b of document.querySelectorAll(".counts button")) b.addEventListener("click", () => { state.filter = b.dataset.filter; show("activity"); });
+  for (const b of document.querySelectorAll("#filters .chip")) b.addEventListener("click", () => { state.filter = b.dataset.filter; drawActivity(); });
+  $("search").addEventListener("input", drawActivity);
+  $("updateBtn").addEventListener("click", () => api("open_download"));
+  $("testAlert").addEventListener("click", () => save(api("test_alert")));
+  $("addFolder").addEventListener("click", () => save(api("add_folder")));
+  $("siteForm").addEventListener("submit", e => {
+    e.preventDefault();
+    save(api("add_website", $("site").value));
+    $("site").value = "";
+  });
+  $("toggleBtn").addEventListener("click", async () => {
+    try { await api(state.stopped ? "start" : state.paused ? "resume" : "pause"); await refresh(); } catch (e) {}
+  });
+  $("scanBtn").addEventListener("click", scan);
+  $("trustBtn").addEventListener("click", () => loadReport().catch(() => {}));
+  $("seeBlocked").addEventListener("click", () => { state.filter = "stopped"; show("activity"); });
+  $("seeAll").addEventListener("click", () => { state.filter = "main"; show("activity"); });
+  loadSettings().catch(() => {}).then(refresh);
+  setInterval(refresh, 1500);
+  setInterval(() => { if ($("settingsPage").hidden) loadSettings().catch(() => {}); }, 30000);
+}
+window.addEventListener("pywebviewready", wire);
+</script>
+</body>
+</html>
